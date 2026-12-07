@@ -30,7 +30,7 @@ verifies it and tells you the one thing it cannot do for you (restarting the gam
 
 ### Do it yourself
 
-Requirements: Windows 10 or 11, [Python 3.9+](https://www.python.org/downloads/), World of Warcraft, and
+Requirements: Windows 10 or 11, [Python 3.10+](https://www.python.org/downloads/), World of Warcraft, and
 ideally the [Questie](https://github.com/Questie/Questie) add-on (it provides the quest database).
 
 ```powershell

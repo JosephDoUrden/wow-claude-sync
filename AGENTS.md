@@ -16,7 +16,7 @@ Do these steps in order. Run commands from the repository root, in PowerShell.
 
 1. **Check prerequisites.**
    - Windows is required.
-   - Python 3.9 or newer: `py -3 --version` or `python --version`. If it is missing, ask the user before
+   - Python 3.10 or newer: `py -3 --version` or `python --version`. If it is missing, ask the user before
      installing it (suggest `winget install Python.Python.3.12`), then open a new shell.
    - World of Warcraft: the installer looks for a folder containing `_forever_` (WoW Forever) on every drive.
      Other clients are untested: pass `-Flavour _classic_era_` (or similar) and expect to add that client's
@@ -67,7 +67,7 @@ may be off; say so when it matters.
 
 - Layout: `addon/ClaudeSync` (Lua, runs in game), `companion/` (Python), `web/index.html` (single-file
   dashboard, no build step), `scripts/` (PowerShell), `tests/`.
-- Python: standard library only, 3.9+ compatible. Run tests with `python -m unittest discover -s tests -v`.
+- Python: standard library only, 3.10+ compatible. Run tests with `python -m unittest discover -s tests -v`.
 - Lua: the add-on must never error. Wrap new snapshot sections in `try(...)` and prefer modern APIs
   (`C_SpellBook`, `C_Traits`, `C_Container`) with classic fallbacks, since clients differ.
 - Never commit `config.json`, `data/`, `server.log` or anyone's SavedVariables: they are personal.

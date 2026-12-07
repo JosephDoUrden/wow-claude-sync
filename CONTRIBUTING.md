@@ -2,7 +2,7 @@
 
 Thanks for helping. A few ground rules keep the project easy to install for everyone:
 
-- **Python: standard library only**, compatible with 3.9+. No `requirements.txt`.
+- **Python: standard library only**, compatible with 3.10+. No `requirements.txt`.
 - **The add-on must never throw.** Wrap new snapshot sections in `try(...)` in `ClaudeSync.lua`, and prefer
   modern APIs with classic fallbacks, because each WoW client exposes a different set.
 - **Privacy first.** The server stays on `127.0.0.1`, the dashboard loads nothing from the internet, and no

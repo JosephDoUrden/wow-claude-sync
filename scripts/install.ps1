@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Safe to run again: every step is idempotent.
-    1. Finds Python 3.9+ and your World of Warcraft folder.
+    1. Finds Python 3.10+ and your World of Warcraft folder.
     2. Writes config.json.
     3. Copies addon\ClaudeSync into <WoW>\<flavour>\Interface\AddOns.
     4. Builds data\wow.sqlite from your installed QuestieDB (if Questie is installed).
@@ -36,18 +36,18 @@ function Warn($msg) { Write-Host "    !!  $msg" -ForegroundColor Yellow }
 function Fail($msg, $code = 1) { Write-Host "    XX  $msg" -ForegroundColor Red; exit $code }
 
 # 1. Python ------------------------------------------------------------------
-Step "Looking for Python 3.9 or newer"
+Step "Looking for Python 3.10 or newer"
 $python = $null
 foreach ($cand in @(@("py", "-3"), @("python"), @("python3"))) {
   $exe = $cand[0]; $pre = @($cand | Select-Object -Skip 1)
   if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { continue }
   try {
-    $out = & $exe @pre -c "import sys; print(sys.executable); print(sys.version_info >= (3, 9))" 2>$null
+    $out = & $exe @pre -c "import sys; print(sys.executable); print(sys.version_info >= (3, 10))" 2>$null
     if ($LASTEXITCODE -eq 0 -and $out.Count -ge 2 -and $out[1] -eq "True") { $python = $out[0].Trim(); break }
   } catch { }
 }
 if (-not $python) {
-  Fail "Python 3.9+ was not found. Install it (for example: winget install Python.Python.3.12), then run this again." 2
+  Fail "Python 3.10+ was not found. Install it (for example: winget install Python.Python.3.12), then run this again." 2
 }
 $pythonw = Join-Path (Split-Path $python) "pythonw.exe"
 if (-not (Test-Path $pythonw)) { $pythonw = $python }
