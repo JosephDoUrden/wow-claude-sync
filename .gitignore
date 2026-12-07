@@ -1,0 +1,21 @@
+# Personal, machine-specific data: never commit
+config.json
+data/
+server.log
+*.sqlite
+*.sqlite.tmp
+ClaudeSync.lua.bak
+SavedVariables/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json

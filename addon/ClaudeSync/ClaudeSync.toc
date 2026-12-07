@@ -1,0 +1,9 @@
+## Interface: 16001, 11508, 11509
+## Title: Claude Sync
+## Notes: Saves your character (level, quests, gear, bags, professions, talents, action bars) to SavedVariables so a local AI assistant can read it. Not an official Anthropic or Blizzard add-on.
+## Author: wow-claude-sync contributors
+## Version: 0.1.0
+## X-License: MIT
+## SavedVariablesPerCharacter: ClaudeSyncDB
+
+ClaudeSync.lua

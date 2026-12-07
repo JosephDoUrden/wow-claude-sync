@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Claude Sync · WoW companion</title>
+<style>
+:root{--bg:#0a1220;--panel:#101c2e;--panel2:#14233a;--line:#24385a;--ink:#e9eef7;--mute:#8ea2c0;--gold:#f0b429;--gold2:#ffd36b;--red:#e5533c;--ok:#5ad07a;--cyan:#41c3ff;--head:"Bahnschrift","Oswald","Arial Narrow",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -200px,#17304f 0,transparent 70%),var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+h1,h2,h3,.num{font-family:var(--head);font-weight:700;margin:0}
+.wrap{max-width:1320px;margin:0 auto;padding:0 max(16px,2vw)}
+.top{height:4px;background:linear-gradient(90deg,var(--cyan),var(--gold),var(--red))}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:12px}
+header{display:grid;grid-template-columns:1fr auto;gap:18px;align-items:center;padding:18px 0}
+.who{padding:14px 18px}
+.who small{display:block;color:var(--gold);font:700 12px var(--head);letter-spacing:.1em;text-transform:uppercase}
+.who h1{font-size:clamp(28px,4vw,44px);color:var(--gold2);line-height:1.1}
+.who .where{color:var(--mute)}
+.lvl{display:flex;align-items:center;gap:14px;padding:12px 18px}
+.lvl .num{font-size:48px;color:var(--gold2);line-height:1}
+.lvl small{color:var(--mute);display:block;font-size:13px}
+.xp{width:180px;height:10px;background:#0b1424;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:6px}
+.xp i{display:block;height:100%;background:linear-gradient(90deg,#7e3cff,#b67bff)}
+nav{position:sticky;top:0;z-index:5;background:rgba(10,18,32,.93);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:6px;align-items:center;overflow-x:auto;padding-block:8px}
+nav a{flex:none;color:var(--mute);text-decoration:none;font:700 15px var(--head);padding:8px 12px;border-radius:8px}
+nav a:hover{color:var(--gold2);background:#16263f}
+nav select{background:#0b1424;color:var(--ink);border:1px solid var(--line);border-radius:8px;height:36px;padding:0 8px;font:inherit}
+.sync{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--mute);font:700 13px var(--head);white-space:nowrap;padding:8px 4px}
+.sync i{width:10px;height:10px;border-radius:50%;background:#7a3030}.sync.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+section{margin:22px 0}
+.sh{display:flex;align-items:baseline;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sh h2{font-size:22px;letter-spacing:.02em}
+.sh span{color:var(--cyan);font:700 12px var(--head);letter-spacing:.15em}
+.sh .r{margin-left:auto;color:var(--mute);font:400 14px "Segoe UI",sans-serif;letter-spacing:0}
+.note{color:var(--mute);font-size:13px;padding:0 18px 14px;margin:0}
+.banner{margin:16px 0;padding:12px 16px;border:1px solid var(--red);border-radius:10px;background:rgba(229,83,60,.12)}
+.banner code{background:#0b1424;padding:1px 6px;border-radius:4px}
+.badge{display:inline-block;background:var(--red);color:#fff;font:700 12px var(--head);padding:2px 8px;border-radius:5px;letter-spacing:.06em}
+.badge.ok{background:var(--ok);color:#0a1220}
+.qs{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px;padding:16px 18px}
+.q{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#0d1828;display:grid;gap:5px;align-content:start}
+.q.here{border-color:var(--gold)}.q.done{border-color:var(--ok);box-shadow:0 0 12px rgba(90,208,122,.25)}
+.q h3{font:700 17px/1.25 var(--head);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.q h3 .ql{color:var(--gold2)}.q .meta{color:var(--mute);font-size:13px}
+.q .ob{font-size:14px;font-weight:600}.q .ob.ok{color:var(--ok)}
+.q .src{font-size:13px;color:#c4d0e3;padding-left:16px}
+.way{border:1px solid var(--line);background:#14233a;color:var(--cyan);border-radius:5px;font:700 12px var(--head);padding:1px 6px;cursor:pointer;margin-left:2px}
+.way:hover{border-color:var(--cyan)}
+.rw{font-size:13px;color:var(--mute)}.rw b{color:var(--ink)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.rows{padding:12px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 18px;font-size:14px}
+.rows div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed #1c2d48;padding:4px 0}
+.rows span{color:var(--mute)}
+.grp{font:700 13px var(--head);color:var(--gold);letter-spacing:.1em;padding:12px 18px 0;text-transform:uppercase}
+.bar{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;padding:12px 18px}
+.key{text-align:center;padding:10px 6px;border:1px solid var(--line);border-radius:10px;background:#0d1828}
+.key .k{display:inline-block;min-width:36px;padding:1px 8px;border:2px solid var(--red);border-radius:7px;font:700 17px var(--head);margin-bottom:6px}
+.key .k.none{border-color:#3a4c6b;color:var(--mute)}
+.key b{font:600 14px/1.2 "Segoe UI",sans-serif;display:block}
+.key small{color:var(--mute);font-size:11px}
+.sk{padding:12px 18px;display:grid;gap:10px}
+.sk .row{display:grid;grid-template-columns:minmax(120px,1fr) 2fr auto;gap:12px;align-items:center}
+.meter{height:10px;background:#0b1424;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.meter i{display:block;height:100%;background:var(--ok)}
+.tal{padding:12px 18px;display:grid;gap:6px}
+.tal div{display:flex;justify-content:space-between;border-bottom:1px dashed #1c2d48;padding:3px 0}
+.tal b{color:var(--gold2)}
+textarea{width:100%;min-height:110px;background:#0b1424;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font:15px "Segoe UI",sans-serif}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+footer{color:var(--mute);font-size:13px;padding:24px 0 40px;text-align:center}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}header{grid-template-columns:minmax(0,1fr)}.qs{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="top"></div>
+<div class="wrap">
+<header>
+  <div class="card who"><small id="sub">World of Warcraft companion</small><h1 id="name">Waiting for game data</h1><div class="where" id="where">Log in and type <b>/reload</b> in the game.</div></div>
+  <div class="card lvl"><div><small>Level</small><div class="num" id="lv">–</div></div><div><small id="xptxt">&nbsp;</small><div class="xp"><i id="xp" style="width:0"></i></div></div></div>
+</header>
+</div>
+<nav><div class="wrap">
+  <a href="#quests">Quests</a><a href="#bars">Action bars</a><a href="#talents">Talents</a><a href="#skills">Skills</a><a href="#gear">Gear &amp; bags</a><a href="#notes">Notes</a>
+  <select id="pick" aria-label="Character" hidden></select>
+  <span class="sync" id="sync"><i></i><span id="synct">Connecting…</span></span>
+</div></nav>
+<main class="wrap">
+<div id="banner"></div>
+
+<section id="quests" class="card">
+  <div class="sh"><h2>QUEST LOG</h2><span>LIVE FROM THE GAME</span><span class="r" id="qc"></span></div>
+  <div class="qs" id="qs"><p class="note">No data yet.</p></div>
+  <p class="note">Blue location buttons copy a TomTom <code>/way</code> command: paste it into chat in game. Gold border = in your current zone, green = ready to turn in.</p>
+</section>
+
+<section id="bars" class="card">
+  <div class="sh"><h2>ACTION BARS</h2><span>KEY BINDINGS</span><span class="r" id="bc"></span></div>
+  <div id="bar"></div>
+</section>
+
+<section class="grid2">
+  <div class="card" id="talents">
+    <div class="sh"><h2>TALENTS</h2><span class="r" id="tc"></span></div>
+    <div id="tal"><p class="note" style="padding-top:12px">No data yet.</p></div>
+  </div>
+  <div class="card" id="skills">
+    <div class="sh"><h2>PROFESSIONS &amp; SKILLS</h2></div>
+    <div class="sk" id="sk"><p class="note">No data yet.</p></div>
+  </div>
+</section>
+
+<section id="gear" class="card">
+  <div class="sh"><h2>GEAR &amp; BAGS</h2><span class="r" id="gc"></span></div>
+  <div class="rows" id="eq"></div>
+  <div class="grp">Bags</div>
+  <div class="rows" id="bag"></div>
+</section>
+
+<section id="notes" class="card">
+  <div class="sh"><h2>NOTES</h2><span>SAVED IN THIS BROWSER, PER CHARACTER</span></div>
+  <div style="padding:16px 18px"><textarea id="note" placeholder="Who is tanking, the next meet-up, what to buy at the auction house…"></textarea></div>
+</section>
+<footer>Claude Sync is a community project, not affiliated with Anthropic or Blizzard Entertainment. Quest data: your local QuestieDB install.</footer>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const arr = v => Array.isArray(v) ? v : [];
+const cap = s => s ? s.charAt(0) + s.slice(1).toLowerCase() : "";
+const money = c => { c = c || 0; const g = Math.floor(c / 10000), s = Math.floor(c / 100) % 100, k = c % 100; return (g ? g + "g " : "") + (g || s ? s + "s " : "") + k + "c"; };
+const fmtKey = k => String(k).replace(/^BUTTON(\d+)$/, "M$1").replace(/SHIFT-/, "S-").replace(/CTRL-/, "C-").replace(/ALT-/, "A-");
+const BARS = [[1, 12, "Main bar"], [13, 24, "Main bar, page 2"], [25, 36, "Right bar"], [37, 48, "Right bar 2"], [49, 60, "Bottom right bar"], [61, 72, "Bottom left bar"], [73, 120, "Stance / form pages"]];
+
+let D = null, T = 0, who = localStorage.getItem("wcs.char") || "";
+
+const wayBtn = o => o && o.x != null ? `<button class="way" data-way="${esc(`/way ${o.zone} ${o.x} ${o.y} ${o.name}`)}" title="Copy TomTom command">${esc(o.zone)} ${o.x}, ${o.y}</button>` : "";
+const npc = o => o ? `<b>${esc(o.name)}</b>${o.lv ? ` [${esc(o.lv)}]` : ""} ${wayBtn(o)}` : "unknown";
+
+function render() {
+  const P = D.player || {}, L = P.level || 0;
+  $("name").textContent = P.name || "?";
+  $("sub").textContent = [cap(P.race), cap(P.class), P.realm].filter(Boolean).join(" · ");
+  $("where").textContent = `${P.zone || ""}${P.subzone ? " · " + P.subzone : ""}${P.x != null ? ` (${P.x}, ${P.y})` : ""} · ${money(P.money)}`;
+  $("lv").textContent = L || "–";
+  if (P.xpMax) {
+    const pct = Math.floor(P.xp / P.xpMax * 100);
+    $("xp").style.width = pct + "%";
+    $("xptxt").textContent = `${pct}% · ${(P.xpMax - P.xp).toLocaleString("en-GB")} XP to go` + (P.rested > 0 ? ` · rested ${P.rested.toLocaleString("en-GB")}` : "");
+  }
+  $("banner").innerHTML = [
+    D.dbMissing ? `<div class="banner">The game database is missing, so quests show without givers, targets or coordinates. Install the Questie add-on, then run <code>python companion/build_db.py</code>.</div>` : "",
+    arr(D.errors).length ? `<div class="banner">Add-on reported errors: ${esc(D.errors.join(" | "))}</div>` : ""
+  ].join("");
+
+  // Quests
+  const qs = arr(D.quests).map(q => Object.assign(q, { here: q.zone === P.zone || (q.giver && q.giver.zone === P.zone) }));
+  qs.sort((a, b) => (b.complete - a.complete) || (b.here - a.here) || (a.level - b.level));
+  $("qc").textContent = `${qs.length} active · ${qs.filter(q => q.complete).length} ready to turn in · ${D.completedCount || 0} completed`;
+  $("qs").innerHTML = qs.map(q => {
+    const done = q.complete, hard = q.level - L >= 3;
+    const tg = done ? "" : arr(q.targets).map(t => t.how === "item"
+      ? `<div class="src">${esc(t.item)} ← ${arr(t.from).slice(0, 2).map(f => npc(f) + (f.rate != null ? ` ${f.rate}%` : f.how === "vendor" ? " (vendor)" : "")).join(" · ") || "source unknown"}</div>`
+      : `<div class="src">${t.how === "kill" ? "Kill" : "Use"}: ${npc(t)}</div>`).join("");
+    const rw = arr(q.rewards).filter(r => r.ilvl == null || Math.abs(r.ilvl - q.level) <= 8).slice(0, 5);
+    return `<div class="q ${done ? "done" : ""} ${q.here && !done ? "here" : ""}">
+      <h3><span class="ql">[${esc(q.level)}]</span>${esc(q.title)}${done ? ' <span class="badge ok">TURN IN</span>' : ""}${hard && !done ? ' <span class="badge">GROUP UP</span>' : ""}${q.failed ? ' <span class="badge">FAILED</span>' : ""}</h3>
+      <div class="meta">${esc(q.zone)}${q.xp ? " · " + q.xp + " XP" : ""}</div>
+      ${q.text && !done ? `<div class="meta">${esc(q.text)}</div>` : ""}
+      ${arr(q.obj).map(o => `<div class="ob ${o.done ? "ok" : ""}">${o.done ? "✔" : "○"} ${esc(o.text)}</div>`).join("")}
+      ${tg}
+      ${q.ender ? `<div class="meta">Turn in: ${npc(q.ender)}</div>` : ""}
+      ${rw.length ? `<div class="rw">Rewards: ${rw.map(r => `<b>${esc(r.name)}</b>`).join(", ")}</div>` : ""}
+    </div>`;
+  }).join("") || '<p class="note">Your quest log is empty.</p>';
+
+  // Action bars
+  const acts = arr(D.actions), mainKey = {};
+  acts.forEach(a => { if (a.key && a.slot <= 12) mainKey[a.slot] = a.key; });
+  $("bc").textContent = `${acts.length} slots in use`;
+  $("bar").innerHTML = BARS.map(([a, b, label]) => {
+    const list = acts.filter(x => x.slot >= a && x.slot <= b);
+    if (!list.length) return "";
+    return `<div class="grp">${label}</div><div class="bar">${list.map(x => {
+      const k = x.key || (x.slot >= 73 ? mainKey[((x.slot - 73) % 12) + 1] : null);
+      return `<div class="key"><span class="k ${k ? "" : "none"}">${k ? esc(fmtKey(k)) : "–"}</span><b>${esc(x.name || x.type)}</b><small>slot ${x.slot}${x.type !== "spell" ? " · " + esc(x.type) : ""}</small></div>`;
+    }).join("")}</div>`;
+  }).join("") || '<p class="note" style="padding-top:12px">No action bar data.</p>';
+
+  // Talents
+  const t = D.talents || {}, tabs = arr(t.tabs).filter(x => arr(x.talents).some(y => y.rank));
+  $("tc").innerHTML = t.unspent ? `<span class="badge">${t.unspent} UNSPENT</span>` : "";
+  $("tal").innerHTML = tabs.map(tab => `${/^tree\d+$/.test(tab.name) ? "" : `<div class="grp">${esc(tab.name)} (${tab.spent})</div>`}<div class="tal">${arr(tab.talents).filter(x => x.rank).map(x => `<div><span>${esc(x.name || "?")}</span><b>${x.rank}/${x.max ?? "?"}</b></div>`).join("")}</div>`).join("") || '<p class="note" style="padding-top:12px">No talent points spent yet.</p>';
+
+  // Skills
+  const sk = arr(D.skills).filter(s => s.cat !== "Languages" && s.max);
+  $("sk").innerHTML = sk.map(s => `<div class="row"><span>${esc(s.name)}</span><div class="meter"><i style="width:${Math.min(100, s.rank / s.max * 100)}%"></i></div><b>${s.rank}/${s.max}</b></div>`).join("") || '<p class="note">No skills reported.</p>';
+
+  // Gear and bags
+  $("gc").textContent = `saved ${D.date || ""}`;
+  $("eq").innerHTML = arr(D.gear).map(g => `<div><span>${esc(g.slot)}</span><b>${esc(g.name)}${g.ilvl ? ` <small style="color:var(--mute)">ilvl ${g.ilvl}</small>` : ""}</b></div>`).join("");
+  $("bag").innerHTML = arr(D.bags).slice().sort((a, b) => String(a.name).localeCompare(b.name)).map(b => `<div><b>${esc(b.name)}</b><span>×${b.count}</span></div>`).join("");
+
+  $("note").value = localStorage.getItem("wcs.note." + (P.name || "")) || "";
+}
+
+function setSync(on, text) { $("sync").className = "sync" + (on ? " on" : ""); $("synct").textContent = text; }
+
+async function loadChars() {
+  try {
+    const r = await (await fetch("/api/characters", { cache: "no-store" })).json();
+    const list = arr(r.characters);
+    $("pick").hidden = list.length < 2;
+    $("pick").innerHTML = '<option value="">Latest</option>' + list.map(c => `<option value="${esc(c.name)}" ${c.name === who ? "selected" : ""}>${esc(c.name)} (${c.level ?? "?"}) · ${esc(c.realm)}</option>`).join("");
+  } catch (e) {}
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/character" + (who ? "?name=" + encodeURIComponent(who) : ""), { cache: "no-store" });
+    const d = await r.json();
+    if (d.ok) {
+      if (d.fileTime !== T) { T = d.fileTime; D = d; render(); loadChars(); }
+      setSync(true, "Game data: " + (d.date || "").slice(11, 16));
+    } else setSync(false, d.error || "No data");
+  } catch (e) { setSync(false, "Companion server is not running"); }
+}
+
+$("pick").addEventListener("change", e => { who = e.target.value; localStorage.setItem("wcs.char", who); T = 0; poll(); });
+let nt;
+$("note").addEventListener("input", e => { clearTimeout(nt); nt = setTimeout(() => localStorage.setItem("wcs.note." + ((D && D.player && D.player.name) || ""), e.target.value), 400); });
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".way"); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.way); const t = b.textContent; b.textContent = "Copied"; setTimeout(() => b.textContent = t, 1500); } catch (er) {}
+});
+loadChars();
+poll();
+setInterval(poll, 5000);
+}
+</script>
+</body>
+</html>

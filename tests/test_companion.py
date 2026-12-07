@@ -1,0 +1,157 @@
+"""Tests for the companion: Lua parsing, CBOR decoding and the HTTP API (with a made-up character)."""
+import base64
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+from functools import partial
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "companion"))
+
+from common import parse_lua  # noqa: E402
+import build_db  # noqa: E402
+
+SAMPLE = r'''
+ClaudeSyncDB = {
+	["version"] = 1,
+	["date"] = "2026-01-02 03:04:05",
+	["player"] = {
+		["name"] = "Testchar",
+		["level"] = 12,
+		["x"] = 52.5,
+		["zone"] = "Durotar",
+	},
+	["quests"] = {
+		{
+			["id"] = 999999,
+			["title"] = "A \"Quoted\" Quest",
+			["level"] = 11,
+			["complete"] = false,
+			["obj"] = {
+			},
+		}, -- [1]
+	},
+	["completed"] = {
+		1, -- [1]
+		2, -- [2]
+	},
+	["errors"] = {
+	},
+}
+'''
+
+
+class ParseLuaTest(unittest.TestCase):
+    def test_sample(self):
+        db = parse_lua(SAMPLE)["ClaudeSyncDB"]
+        self.assertEqual(db["player"]["name"], "Testchar")
+        self.assertEqual(db["player"]["x"], 52.5)
+        self.assertEqual(db["quests"][0]["title"], 'A "Quoted" Quest')
+        self.assertIs(db["quests"][0]["complete"], False)
+        self.assertEqual(db["completed"], [1, 2])
+
+    def test_empty_table_is_list(self):
+        db = parse_lua(SAMPLE)["ClaudeSyncDB"]
+        self.assertEqual(db["quests"][0]["obj"], [])
+        self.assertEqual(db["errors"], [])
+
+    def test_sparse_integer_keys_stay_a_dict(self):
+        self.assertEqual(parse_lua("x = { [1] = 'a', [5] = 'b' }")["x"], {1: "a", 5: "b"})
+
+    def test_escapes(self):
+        self.assertEqual(parse_lua(r'x = "a\nb\\c\65"')["x"], "a\nb\\cA")
+
+
+class CborTest(unittest.TestCase):
+    def test_basic_types(self):
+        # {1: "Hi", 2: [1, -2], 3: true, 4: 1.5 (half float)}
+        raw = bytes([0xA4, 0x01, 0x62, 0x48, 0x69, 0x02, 0x82, 0x01, 0x21, 0x03, 0xF5, 0x04, 0xF9, 0x3E, 0x00])
+        self.assertEqual(build_db.cbor(raw), {1: "Hi", 2: [1, -2], 3: True, 4: 1.5})
+
+    def test_norm_turns_lua_arrays_into_lists(self):
+        self.assertEqual(build_db.norm({1: "a", 2: {1: 5}}), ["a", [5]])
+        self.assertEqual(build_db.norm({2: "a"}), {"2": "a"})
+
+    def test_chunked_values(self):
+        payload = base64.b64encode(bytes([0x83, 0x01, 0x02, 0x03])).decode()
+        meta = {"X-K": "~2~", "X-K-1": payload[:3], "X-K-2": payload[3:]}
+        self.assertEqual(build_db.decode(build_db.stored(meta, "X-K")), [1, 2, 3])
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        sv = os.path.join(cls.tmp.name, "_forever_", "WTF", "Account", "ACC", "Realm", "Testchar", "SavedVariables")
+        os.makedirs(sv)
+        with open(os.path.join(sv, "ClaudeSync.lua"), "w", encoding="utf-8") as fh:
+            fh.write(SAMPLE)
+        # WoW Forever layout: <realm id>\<Name>-<Realm>, saved earlier than Testchar
+        sv2 = os.path.join(cls.tmp.name, "_forever_", "WTF", "Account", "ACC", "93", "Alt-Somerealm", "SavedVariables")
+        os.makedirs(sv2)
+        alt = os.path.join(sv2, "ClaudeSync.lua")
+        with open(alt, "w", encoding="utf-8") as fh:
+            fh.write(SAMPLE.replace("Testchar", "Alt"))
+        os.utime(alt, (1, 1))
+        os.environ["WCS_WOW_PATH"] = cls.tmp.name
+        import server
+        from http.server import ThreadingHTTPServer
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), partial(server.Handler, directory=os.path.join(ROOT, "web")))
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        os.environ.pop("WCS_WOW_PATH", None)
+        cls.tmp.cleanup()
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read())
+
+    def test_health(self):
+        status, body = self.get("/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["characters"], 2)
+
+    def test_characters(self):
+        _, body = self.get("/api/characters")
+        first, alt = body["characters"]
+        self.assertEqual((first["name"], first["realm"], first["level"]), ("Testchar", "Realm", 12))
+        self.assertEqual((alt["name"], alt["realm"]), ("Alt", "Somerealm"))
+
+    def test_pick_forever_character_by_name(self):
+        _, body = self.get("/api/character?name=alt")
+        self.assertEqual(body["player"]["name"], "Alt")
+
+    def test_character_hides_completed_unless_full(self):
+        _, body = self.get("/api/character")
+        self.assertTrue(body["ok"])
+        self.assertNotIn("completed", body)
+        self.assertEqual(body["completedCount"], 2)
+        _, full = self.get("/api/character?name=testchar&full=1")
+        self.assertEqual(full["completed"], [1, 2])
+
+    def test_unknown_character_and_endpoint(self):
+        _, body = self.get("/api/character?name=Nobody")
+        self.assertFalse(body["ok"])
+        status, _ = self.get("/api/nope")
+        self.assertEqual(status, 404)
+
+    def test_dashboard_is_served(self):
+        with urllib.request.urlopen(self.base + "/") as r:
+            self.assertIn(b"Claude Sync", r.read())
+
+
+if __name__ == "__main__":
+    unittest.main()
