@@ -82,6 +82,39 @@ class CborTest(unittest.TestCase):
         self.assertEqual(build_db.decode(build_db.stored(meta, "X-K")), [1, 2, 3])
 
 
+JPEG = bytes([0xFF, 0xD8]) + b"test"
+
+
+class IconTest(unittest.TestCase):
+    def setUp(self):
+        import icons
+        self.icons = icons
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = icons.MAP_PATH
+        icons.MAP_PATH = os.path.join(self.tmp.name, "icons.json")
+        with open(icons.MAP_PATH, "w", encoding="utf-8") as fh:
+            json.dump({"132337": "ability_warrior_charge"}, fh)
+
+    def tearDown(self):
+        self.icons.MAP_PATH = self.old
+        self.icons._map = None
+        self.tmp.cleanup()
+
+    def test_name_for(self):
+        self.assertEqual(self.icons.name_for(132337), "ability_warrior_charge")
+        self.assertEqual(self.icons.name_for(r"Interface\Icons\Spell_Fire_Fire"), "spell_fire_fire")
+        self.assertIsNone(self.icons.name_for(1))
+        self.assertIsNone(self.icons.name_for(None))
+
+    def test_annotate_is_recursive(self):
+        d = self.icons.annotate({"actions": [{"icon": 132337}, {"icon": 5}], "gear": []})
+        self.assertEqual(d["actions"][0]["iconName"], "ability_warrior_charge")
+        self.assertNotIn("iconName", d["actions"][1])
+
+    def test_image_rejects_bad_names(self):
+        self.assertIsNone(self.icons.image("../../secret"))
+
+
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -98,7 +131,12 @@ class ServerTest(unittest.TestCase):
             fh.write(SAMPLE.replace("Testchar", "Alt"))
         os.utime(alt, (1, 1))
         os.environ["WCS_WOW_PATH"] = cls.tmp.name
+        import icons
         import server
+        cls.cache = tempfile.TemporaryDirectory()
+        icons.CACHE_DIR = cls.cache.name
+        with open(os.path.join(cls.cache.name, "test_icon.jpg"), "wb") as fh:
+            fh.write(JPEG)
         from http.server import ThreadingHTTPServer
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), partial(server.Handler, directory=os.path.join(ROOT, "web")))
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
@@ -110,6 +148,7 @@ class ServerTest(unittest.TestCase):
         cls.httpd.server_close()
         os.environ.pop("WCS_WOW_PATH", None)
         cls.tmp.cleanup()
+        cls.cache.cleanup()
 
     def get(self, path):
         try:
@@ -147,6 +186,15 @@ class ServerTest(unittest.TestCase):
         self.assertFalse(body["ok"])
         status, _ = self.get("/api/nope")
         self.assertEqual(status, 404)
+
+    def test_icon_route(self):
+        with urllib.request.urlopen(self.base + "/icon/test_icon.jpg") as r:
+            self.assertEqual(r.headers["Content-Type"], "image/jpeg")
+            self.assertEqual(r.read(), JPEG)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(self.base + "/icon/..%2F..%2Fconfig.jpg")
+        cm.exception.close()
+        self.assertEqual(cm.exception.code, 404)
 
     def test_dashboard_is_served(self):
         with urllib.request.urlopen(self.base + "/") as r:

@@ -3,6 +3,20 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- Game icons on the dashboard (action bars, talents, gear, bags and class). The add-on records icon file
+  IDs; the installer downloads the ID-to-name list from wago.tools, and the server caches each image from
+  Wowhead's CDN on first use. No artwork is stored in the repository.
+- `/icon/<name>.jpg` endpoint and an `icons` count in `/api/health`.
+- `-SkipIcons` installer option.
+
+### Changed
+
+- Python 3.10 or newer is required (GitHub no longer provides 3.9 runners).
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

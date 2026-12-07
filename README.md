@@ -50,9 +50,10 @@ The installer:
 2. writes `config.json`;
 3. copies the add-on into `Interface\AddOns`;
 4. builds `data\wow.sqlite` from your QuestieDB (about a minute, around 20 MB);
-5. registers a Task Scheduler task, **ClaudeSyncCompanion**, that starts the server at log-on with no window
+5. downloads the list of game icons (file ID to icon name) from [wago.tools](https://wago.tools);
+6. registers a Task Scheduler task, **ClaudeSyncCompanion**, that starts the server at log-on with no window
    and restarts it if it crashes;
-6. checks that the server answers.
+7. checks that the server answers.
 
 | Option | Purpose |
 | --- | --- |
@@ -61,6 +62,7 @@ The installer:
 | `-Port 8140` | Another port |
 | `-NoAutostart` | Do not register the task; run `python companion\server.py` yourself |
 | `-SkipDatabase` | Skip building the quest database |
+| `-SkipIcons` | Skip the icon list (the dashboard then shows no icons) |
 
 Run it again at any time (for example after `git pull`) to update.
 
@@ -99,8 +101,10 @@ python companion\query.py item "Linen Cloth"      # who drops or sells an item
 
 ## Privacy
 
-Everything stays on your computer. The server listens on `127.0.0.1` only, the dashboard loads nothing from
-the internet, and nothing is uploaded anywhere. Your assistant sees your character data only when it reads
+Your character data stays on your computer. The server listens on `127.0.0.1` only and nothing about your
+character is uploaded anywhere. The only outgoing requests are for icons: the installer downloads the public
+icon list from wago.tools, and the server fetches each icon image from Wowhead's CDN by its name the first
+time it is shown, then caches it in `data\icon-cache`. Your browser talks only to the local server. Your assistant sees your character data only when it reads
 it with the commands above. `config.json`, `data/` and `server.log` are ignored by Git.
 
 ## How it works
@@ -116,14 +120,17 @@ QuestieDB (installed) --build_db--> data\wow.sqlite
 
 Add-ons cannot open network connections, so the SavedVariables file is the only way data leaves the game.
 QuestieDB stores its database inside its `.toc` file as base64-encoded CBOR; `companion/build_db.py`
-decodes it into SQLite. QuestieDB's correction files are not applied, so a few positions may be off.
+decodes it into SQLite. Icons: the add-on records each icon's file ID, `companion/icons.py` maps IDs to names,
+and `/icon/<name>.jpg` serves the cached image. No Blizzard artwork is stored in this repository. QuestieDB's correction files are not applied, so a few positions may be off.
 
 ## Contributing
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems
+privately as described in [SECURITY.md](SECURITY.md).
 
 ## Licence
 
 [MIT](LICENSE). The quest database is generated on your machine from your own copy of QuestieDB
-(GPL-3.0) and is not distributed with this project. World of Warcraft is a trademark of Blizzard
+(GPL-3.0) and is not distributed with this project. Icons are fetched on demand and are not distributed
+either. World of Warcraft is a trademark of Blizzard
 Entertainment.

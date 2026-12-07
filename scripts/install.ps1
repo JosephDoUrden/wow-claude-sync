@@ -8,8 +8,9 @@
     2. Writes config.json.
     3. Copies addon\ClaudeSync into <WoW>\<flavour>\Interface\AddOns.
     4. Builds data\wow.sqlite from your installed QuestieDB (if Questie is installed).
-    5. Registers a per-user Task Scheduler task that starts the server at log-on, without a window.
-    6. Checks http://localhost:<port>/api/health.
+    5. Downloads the icon list (file ID -> icon name) from wago.tools; images are fetched on demand later.
+    6. Registers a per-user Task Scheduler task that starts the server at log-on, without a window.
+    7. Checks http://localhost:<port>/api/health.
   Exit code 0 means everything worked; anything else means a step failed (the message says which).
 
 .EXAMPLE
@@ -25,6 +26,7 @@ param(
   [string]$TaskName = "ClaudeSyncCompanion",
   [switch]$NoAutostart,
   [switch]$SkipDatabase,
+  [switch]$SkipIcons,
   [switch]$NoBrowser
 )
 $ErrorActionPreference = "Stop"
@@ -118,7 +120,22 @@ if ($SkipDatabase) {
   }
 }
 
-# 6. Autostart ---------------------------------------------------------------
+# 6. Icons -------------------------------------------------------------------
+if ($SkipIcons) {
+  Step "Skipping icons (-SkipIcons)"
+} else {
+  Step "Downloading the icon list from wago.tools (about 10 MB, once a month)"
+  $iconMap = Join-Path $Root "data\icons.json"
+  if ((Test-Path $iconMap) -and ((Get-Item $iconMap).LastWriteTime -gt (Get-Date).AddDays(-30))) {
+    Ok "data\icons.json is recent"
+  } else {
+    & $python (Join-Path $Root "companion\icons.py")
+    if ($LASTEXITCODE -ne 0) { Warn "Could not download the icon list; the dashboard works without icons. Run this again later." }
+    else { Ok "data\icons.json" }
+  }
+}
+
+# 7. Autostart ---------------------------------------------------------------
 $server = Join-Path $Root "companion\server.py"
 if ($NoAutostart) {
   Step "Skipping autostart (-NoAutostart)"
@@ -145,7 +162,7 @@ if ($NoAutostart) {
   Start-ScheduledTask -TaskName $TaskName
   Ok "task registered and started"
 
-  # 7. Health check ----------------------------------------------------------
+  # 8. Health check ----------------------------------------------------------
   Step "Checking http://localhost:$Port/api/health"
   $health = $null
   for ($i = 0; $i -lt 20 -and -not $health; $i++) {
@@ -154,7 +171,7 @@ if ($NoAutostart) {
   }
   if (-not $health) { Fail "The server did not answer. See server.log in $Root." 7 }
   $dbInfo = if ($health.database) { "$($health.database.quests) quests in the database" } else { "no game database" }
-  Ok "server $($health.version) is up: $dbInfo, $($health.characters) character(s) with data"
+  Ok "server $($health.version) is up: $dbInfo, $($health.icons) icons, $($health.characters) character(s) with data"
 }
 
 Write-Host ""

@@ -27,12 +27,13 @@ Do these steps in order. Run commands from the repository root, in PowerShell.
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -NoBrowser
    ```
-   Useful options: `-WowPath "D:\Games\World of Warcraft"`, `-Port 8140`, `-NoAutostart`, `-SkipDatabase`.
+   Useful options: `-WowPath "D:\Games\World of Warcraft"`, `-Port 8140`, `-NoAutostart`, `-SkipDatabase`,
+   `-SkipIcons`. A failed icon download is only a warning; rerun the installer later to retry.
    Exit codes: `0` success, `2` no Python, `3` WoW folder not found (ask the user where it is and pass
    `-WowPath`), `4` add-on copy denied (ask the user to rerun PowerShell as administrator), `5` database build
    failed, `6` port in use (rerun with `-Port`), `7` server did not start (read `server.log`).
 3. **Verify**: `Invoke-RestMethod http://127.0.0.1:8137/api/health` should return `ok: True`.
-   `database.quests` is in the thousands when QuestieDB was found.
+   `database.quests` is in the thousands when QuestieDB was found, and `icons` is in the tens of thousands.
 4. **Tell the user what only they can do**: fully restart the game client (new add-ons are not picked up by
    `/reload`), make sure **Claude Sync** is ticked in the AddOns list on the character screen, log in, then
    type `/reload`. After that, `/api/health` reports `characters: 1` or more and the dashboard at
@@ -70,6 +71,7 @@ may be off; say so when it matters.
 - Python: standard library only, 3.10+ compatible. Run tests with `python -m unittest discover -s tests -v`.
 - Lua: the add-on must never error. Wrap new snapshot sections in `try(...)` and prefer modern APIs
   (`C_SpellBook`, `C_Traits`, `C_Container`) with classic fallbacks, since clients differ.
-- Never commit `config.json`, `data/`, `server.log` or anyone's SavedVariables: they are personal.
+- `main` is protected: work on a branch and open a pull request; CI must pass and merges are squashed.
+- Never commit Blizzard artwork (icons are fetched at run time), `config.json`, `data/`, `server.log` or anyone's SavedVariables: they are personal.
 - Language: UK English in code, comments, UI text and documentation.
 - Keep the server bound to `127.0.0.1`.
