@@ -8,6 +8,7 @@ Thanks for helping. A few ground rules keep the project easy to install for ever
 - **Privacy first.** The server stays on `127.0.0.1`, the dashboard loads nothing from the internet, and no
   personal data (SavedVariables, `config.json`, `data/`) goes into commits, issues or test fixtures. Use
   made-up characters in tests.
+- **No Blizzard artwork in the repository.** Icons are downloaded and cached on each user's machine.
 - **UK English** in code, comments, UI text and documentation.
 
 ## Development
@@ -22,7 +23,8 @@ copy it into the game, then `/reload`.
 
 ## Pull requests
 
-Keep each pull request to one change, describe how you tested it (which client and version), and add an
+`main` is protected: every change goes through a pull request, all CI checks must pass, and pull requests
+are squash-merged. Keep each pull request to one change, describe how you tested it (which client and version), and add an
 entry under an `Unreleased` heading in [CHANGELOG.md](CHANGELOG.md).
 
 ## Supporting another client

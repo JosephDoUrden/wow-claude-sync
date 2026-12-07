@@ -7,6 +7,7 @@ Serves the dashboard in web/ and a small JSON API, on 127.0.0.1 only:
   GET /api/character[?name=&realm=]    one character (default: most recently saved), quests enriched
                                        from data/wow.sqlite; add &full=1 for completed quest IDs
   GET /api/quest?id=<questID>          quest details from the game database
+  GET /icon/<name>.jpg                 game icon, downloaded once from Wowhead's CDN and cached in data/
 
 The game writes SavedVariables only on /reload, logout or exit.
 
@@ -33,8 +34,9 @@ if sys.stdout is None or sys.stderr is None:  # pythonw (Task Scheduler) has no 
     sys.stderr = sys.stderr or _log
 
 import gamedata  # noqa: E402
+import icons  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 _cache: dict = {}
 _lock = threading.Lock()
 
@@ -51,11 +53,11 @@ def character(name: str | None = None, realm: str | None = None, full: bool = Fa
     if not c:
         msg = "No ClaudeSync data yet. Log in to the game and type /reload." if not name else f"No data for {name}."
         return {"ok": False, "error": msg}
-    key = (c["path"], c["mtime"])
+    key = (c["path"], c["mtime"], os.path.getmtime(icons.MAP_PATH) if os.path.exists(icons.MAP_PATH) else 0)
     with _lock:
         data = _cache.get(key)
         if data is None:
-            data = read_character(c["path"])
+            data = icons.annotate(read_character(c["path"]))
             con = gamedata.connect()
             data["dbMissing"] = con is None
             if con is not None:
@@ -96,12 +98,24 @@ def health() -> dict:
         db["quests"] = con.execute("select count(*) from quests").fetchone()[0]
         con.close()
     return {"ok": True, "version": VERSION, "database": db, "characters": len(saved_variables()),
-            "wowPath": load_config()["wow_path"]}
+            "icons": len(icons.icon_map()), "wowPath": load_config()["wow_path"]}
 
 
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path.startswith("/icon/") and url.path.endswith(".jpg"):
+            body = icons.image(url.path[len("/icon/"):-len(".jpg")].lower())
+            if body is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "public, max-age=604800")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if url.path.startswith("/api/"):
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             status = 200
@@ -142,7 +156,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def log_message(self, fmt, *args):
-        if not (args and "/api/" in str(args[0])):
+        if not (args and ("/api/" in str(args[0]) or "/icon/" in str(args[0]))):
             super().log_message(fmt, *args)
 
 

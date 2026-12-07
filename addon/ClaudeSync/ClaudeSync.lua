@@ -12,11 +12,26 @@ local function try(name, fn)
   return nil
 end
 
+-- Icons are recorded as file IDs (or texture paths on older clients); the companion turns them into names.
+local function itemIcon(id)
+  if not id then return nil end
+  if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(id) end
+  if GetItemIcon then return GetItemIcon(id) end
+end
+
+local function spellIcon(id)
+  if not id then return nil end
+  if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(id) end
+  if GetSpellTexture then return GetSpellTexture(id) end
+end
+
 local function itemStr(link)
   if not link then return nil end
-  local id = link:match("item:(%d+)")
+  local id = tonumber(link:match("item:(%d+)"))
   local name = link:match("%[(.-)%]")
-  return { id = tonumber(id), name = name }
+  local icon
+  pcall(function() icon = itemIcon(id) end)
+  return { id = id, name = name, icon = icon }
 end
 
 local function snapPlayer()
@@ -168,9 +183,9 @@ local function snapTalents()
       local a, b = GetTalentTabInfo(t)
       local tab = { name = type(a) == "string" and a or b, spent = 0, talents = {} }
       for i = 1, GetNumTalents(t) do
-        local name, _, tier, col, rank, maxRank = GetTalentInfo(t, i)
+        local name, icon, tier, col, rank, maxRank = GetTalentInfo(t, i)
         if name then
-          tab.talents[#tab.talents + 1] = { name = name, tier = tier, col = col, rank = rank, max = maxRank }
+          tab.talents[#tab.talents + 1] = { name = name, tier = tier, col = col, rank = rank, max = maxRank, icon = icon }
           tab.spent = tab.spent + (rank or 0)
         end
       end
@@ -199,7 +214,7 @@ local function snapTalents()
           local d = C_Traits.GetDefinitionInfo(e.definitionID)
           if d then sid = d.spellID; name = spellName(sid) or d.overrideName end
         end
-        tab.talents[#tab.talents + 1] = { name = name, rank = n.activeRank, max = n.maxRanks, node = nid, spell = sid,
+        tab.talents[#tab.talents + 1] = { name = name, rank = n.activeRank, max = n.maxRanks, node = nid, spell = sid, icon = spellIcon(sid),
                                           x = n.posX, y = n.posY }
         tab.spent = tab.spent + n.activeRank
       end
@@ -222,7 +237,8 @@ local function snapSpells()
           local s = C_SpellBook.GetSpellBookItemInfo(i, bank)
           if s and s.itemType == spellType then
             local sub = (s.subName and s.subName ~= "") and s.subName or nil
-            list[#list + 1] = { tab = line.name, name = s.name, rank = sub, id = s.spellID }
+            list[#list + 1] = { tab = line.name, name = s.name, rank = sub, id = s.spellID,
+                                icon = s.iconID or spellIcon(s.spellID) }
           end
         end
       end
@@ -233,7 +249,10 @@ local function snapSpells()
       local tabName, _, offset, num = GetSpellTabInfo(t)
       for i = offset + 1, offset + num do
         local name, rank = GetSpellBookItemName(i, book)
-        if name then list[#list + 1] = { tab = tabName, name = name, rank = rank } end
+        if name then
+          local icon = GetSpellBookItemTexture and GetSpellBookItemTexture(i, book)
+          list[#list + 1] = { tab = tabName, name = name, rank = rank, icon = icon }
+        end
       end
     end
   end
@@ -264,7 +283,7 @@ local function snapActions()
       local key = keyFor[slot]
       -- 73-120: stance/form pages, which use the main bar's key bindings
       if not key and slot >= 73 then key = keyFor[((slot - 73) % 12) + 1] end
-      list[#list + 1] = { slot = slot, type = typ, id = id, name = name, key = key }
+      list[#list + 1] = { slot = slot, type = typ, id = id, name = name, key = key, icon = GetActionTexture(slot) }
     end
   end
   return list
@@ -274,7 +293,7 @@ local function snapshot(reason)
   errors = {}
   local db = {
     version = 1,
-    addonVersion = "0.1.0",
+    addonVersion = "0.2.0",
     reason = reason,
     time = time(),
     date = date("%Y-%m-%d %H:%M:%S"),
