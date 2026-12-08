@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- An empty snapshot (no gear and no XP data, as the client sometimes reports when logging out from a loading
+  screen or after a disconnect) no longer overwrites the last good snapshot in the session.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

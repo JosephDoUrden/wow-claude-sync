@@ -308,6 +308,13 @@ local function snapshot(reason)
   db.spells    = try("spells", snapSpells)
   db.actions   = try("actions", snapActions)
   db.errors    = errors
+  -- While the client is tearing down (logging out from a loading screen, a disconnect) the APIs can
+  -- return an empty character. Never let such a snapshot overwrite a good one.
+  local prev = ClaudeSyncDB
+  local empty = (not db.player or (db.player.xpMax or 0) == 0) and #(db.gear or {}) == 0
+  if empty and type(prev) == "table" and #(prev.gear or {}) > 0 then
+    return prev
+  end
   ClaudeSyncDB = db
   return db
 end
