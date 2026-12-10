@@ -125,7 +125,8 @@ and `/icon/<name>.jpg` serves the cached image. No Blizzard artwork is stored in
 
 ## Contributing
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Planned work is in
+[ROADMAP.md](ROADMAP.md). Report security problems
 privately as described in [SECURITY.md](SECURITY.md).
 
 ## Licence
