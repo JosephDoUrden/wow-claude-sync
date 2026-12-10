@@ -5,8 +5,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `companion/mcp_server.py`: a read-only MCP server over stdio (standard library only) with `get_character`,
+  `get_quest_log`, `quest_status`, `lookup` and `list_characters` tools, for Claude Code, Claude Desktop,
+  Codex and other MCP clients. Supports MCP 2026-07-28 and, through `initialize`, 2025-11-25 back to
+  2024-11-05. Set-up is in the README.
+- `WCS_DB_PATH` and `WCS_FLAVOUR` environment variables to point the companion at another game database or
+  client folder.
+
 ### Fixed
 
+- The game database opens read-only even when its path contains `#` or `%`, and one item with malformed quest
+  rewards no longer empties the rewards of every quest.
 - An empty snapshot (no gear and no XP data, as the client sometimes reports when logging out from a loading
   screen or after a disconnect) no longer overwrites the last good snapshot in the session.
 

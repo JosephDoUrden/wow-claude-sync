@@ -26,14 +26,14 @@ to match tool counts.
 Today an agent has to learn the command-line tool from `AGENTS.md`. After this release it connects once
 and gets typed tools.
 
-- [ ] **MCP server** over stdio (`companion/mcp_server.py`): character summary, quest log, quest status
+- [x] **MCP server** over stdio (`companion/mcp_server.py`): character summary, quest log, quest status
       and quest, NPC, item and object look-ups as five tools, with set-up snippets for Claude Code, Claude
       Desktop and Codex.
-- [ ] **Reject requests with a foreign `Host` header.** A web page can use DNS rebinding to reach a
+- [x] **Reject requests with a foreign `Host` header.** A web page can use DNS rebinding to reach a
       server on `127.0.0.1`; checking the header closes that.
 - [ ] **Data age in every answer** (`ageSeconds`), so an agent knows when to ask for a `/reload`.
 - [ ] `query.py --json` for scripts.
-- [ ] **Lua checks in CI**: `luacheck` with the WoW globals, and a headless run of the snapshot code
+- [x] **Lua checks in CI**: `luacheck` with the WoW globals, and a headless run of the snapshot code
       against a stubbed game API on Lua 5.1.
 - [ ] **Parser regression tests** for the Lua literals other SavedVariables parsers have got wrong: hex and
       exponent numbers, `.5`, long strings, `--` inside strings, sparse and zero-based integer keys.

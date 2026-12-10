@@ -12,7 +12,8 @@ import re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
 DATA_DIR = os.path.join(ROOT, "data")
-DB_PATH = os.path.join(DATA_DIR, "wow.sqlite")
+# WCS_DB_PATH points the companion at another game database (tests use a small one).
+DB_PATH = os.environ.get("WCS_DB_PATH") or os.path.join(DATA_DIR, "wow.sqlite")
 WEB_DIR = os.path.join(ROOT, "web")
 
 DEFAULTS = {
@@ -30,6 +31,9 @@ def load_config() -> dict:
     env = os.environ.get("WCS_WOW_PATH")
     if env:
         cfg["wow_path"] = env
+    flavour = os.environ.get("WCS_FLAVOUR")
+    if flavour:
+        cfg["flavour"] = flavour
     return cfg
 
 

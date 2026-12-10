@@ -133,6 +133,7 @@ class ServerTest(unittest.TestCase):
             fh.write(SAMPLE.replace("Testchar", "Alt"))
         os.utime(alt, (1, 1))
         os.environ["WCS_WOW_PATH"] = cls.tmp.name
+        os.environ["WCS_FLAVOUR"] = "_forever_"  # ignore the flavour in a contributor's config.json
         import icons
         import server
         cls.cache = tempfile.TemporaryDirectory()
@@ -149,6 +150,7 @@ class ServerTest(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
         os.environ.pop("WCS_WOW_PATH", None)
+        os.environ.pop("WCS_FLAVOUR", None)
         cls.tmp.cleanup()
         cls.cache.cleanup()
 
