@@ -198,6 +198,9 @@ icon list from wago.tools, and the server fetches each icon image from Wowhead's
 time it is shown, then caches it in `data\icon-cache`. Your browser talks only to the local server. Your assistant sees your character data only when it reads
 it with the commands above. `config.json`, `data/` and `server.log` are ignored by Git.
 
+[docs/what-the-addon-reads.md](docs/what-the-addon-reads.md) lists every game API the add-on calls, what it
+saves and what it never does.
+
 ## How it works
 
 ```
