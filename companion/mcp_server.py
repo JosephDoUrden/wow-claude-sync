@@ -12,7 +12,9 @@ Spec: https://modelcontextprotocol.io/specification
 from __future__ import annotations
 
 import json
+import math
 import os
+import sqlite3
 import sys
 import time
 import unicodedata
@@ -42,6 +44,11 @@ META_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 
 DB_MISSING = ("The game database is missing. Ask the user to run: python companion/build_db.py "
               "(it needs the Questie add-on installed), or to rerun scripts\\install.ps1.")
+DB_DAMAGED = ("The game database is damaged or incomplete. Ask the user to rebuild it: python companion/build_db.py "
+              "(it needs the Questie add-on installed), or to rerun scripts\\install.ps1.")
+# What one unreadable database row can raise; that row is skipped, the rest of the answer stands.
+ROW_ERRORS = (ValueError, TypeError, KeyError, IndexError, AttributeError, sqlite3.DatabaseError)
+READ_ERRORS = (OSError, ValueError, IndexError, RecursionError)
 
 
 def log(msg: str) -> None:
@@ -52,11 +59,54 @@ class ToolError(Exception):
     """A failure the agent can act on; returned as a tool result with isError, not as a protocol error."""
 
 
+# ---------------- Tolerant access to snapshot values ----------------
+def _key(s) -> str:
+    return unicodedata.normalize("NFC", str(s)).casefold()
+
+
+def _table(v) -> dict:
+    return v if isinstance(v, dict) else {}
+
+
+def _values(v) -> list:
+    """A Lua array (or a sparse one, parsed as a dict) as a list; anything else as an empty list."""
+    if isinstance(v, dict):
+        return list(v.values())
+    return v if isinstance(v, list) else []
+
+
+def _rows(v) -> list:
+    return [x for x in _values(v) if isinstance(x, dict)]
+
+
+def _int(v) -> int | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, str) and _is_id(v.strip()):
+        return int(v.strip())
+    return None
+
+
+def _is_id(key: str) -> bool:
+    return key.isascii() and key.isdigit() and len(key) < 10
+
+
+def _finite(v):
+    """JSON has no Infinity or NaN: a value such as 1e999 in SavedVariables becomes null."""
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, dict):
+        return {k: _finite(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_finite(x) for x in v]
+    return v
+
+
 # ---------------- Data: plain dicts, no protocol ----------------
-def _key(s: str) -> str:
-    return unicodedata.normalize("NFC", s).casefold()
-
-
 def _no_data() -> str:
     gd = game_dir()
     if not os.path.isdir(gd):
@@ -66,34 +116,57 @@ def _no_data() -> str:
             "and type /reload.")
 
 
-def load_character(name: str | None = None) -> tuple[dict, dict]:
+def _who(c: dict) -> str:
+    return f"{c['name']} (realm {c['realm']})"
+
+
+def pick_character(name: str | None = None, realm: str | None = None) -> dict:
+    """The newest character matching name (or Name-Realm) and realm; never guesses between two matches."""
     chars = saved_variables()
     if not chars:
         raise ToolError(_no_data())
-    chosen = chars[0]
+    found = chars
     if name:
-        chosen = next((c for c in chars if _key(c["name"]) == _key(name)), None)
-        if chosen is None:
-            known = ", ".join(f"{c['name']} ({c['realm']})" for c in chars)
-            raise ToolError(f"No ClaudeSync data for a character called {name!r}. Characters with data: {known}. "
-                            f"Use one of these names, or ask the user to log in as {name} and type /reload.")
+        found = [c for c in chars if _key(c["name"]) == _key(name)]
+        if not found and "-" in name:
+            n, r = name.split("-", 1)
+            found = [c for c in chars if _key(c["name"]) == _key(n) and _key(c["realm"]) == _key(r)]
+    if realm:
+        found = [c for c in found if _key(c["realm"]) == _key(realm)]
+    if not found:
+        wanted = " on ".join(x for x in (f"a character named {name!r}" if name else "",
+                                          f"realm {realm!r}" if realm else "") if x)
+        raise ToolError(f"No ClaudeSync data for {wanted}. Characters with data: "
+                        f"{', '.join(_who(c) for c in chars)}. Use one of these, or ask the user to log in to "
+                        "that character and type /reload.")
+    if name and len(found) > 1:
+        raise ToolError(f"{len(found)} characters are called {name!r}: {', '.join(_who(c) for c in found)}. "
+                        f"Call again with realm set to one of: {', '.join(c['realm'] for c in found)}.")
+    return found[0]
+
+
+def load_character(name: str | None = None, realm: str | None = None) -> tuple[dict, dict]:
+    c = pick_character(name, realm)
     try:
-        data = read_character(chosen["path"])
-    except (OSError, ValueError, IndexError) as e:
-        raise ToolError(f"Could not read the saved data for {chosen['name']} ({e}). The game may be writing it: "
+        data = read_character(c["path"])
+    except READ_ERRORS as e:
+        raise ToolError(f"Could not read the saved data for {c['name']} ({e}). The game may be writing it: "
                         "wait a few seconds and try again. If it keeps failing, ask the user to type /reload.") from e
-    if not data:
-        raise ToolError(f"The saved file for {chosen['name']} holds no snapshot. Ask the user to log in as "
-                        f"{chosen['name']} and type /reload.")
-    return chosen, data
+    if not isinstance(data, dict) or not data:
+        raise ToolError(f"The saved file for {c['name']} is unreadable or holds no snapshot. Ask the user to log in "
+                        f"as {c['name']} and type /reload.")
+    return c, data
 
 
-def _snapshot_info(c: dict, d: dict) -> dict:
+def _identity(c: dict, d: dict) -> dict:
     t = d.get("time")
+    p = _table(d.get("player"))
     return {
+        "name": p.get("name") if isinstance(p.get("name"), str) and p.get("name") else c["name"],
+        "realm": c["realm"],
         "date": d.get("date"),
         "reason": d.get("reason"),
-        "ageSeconds": int(time.time() - t) if isinstance(t, (int, float)) else None,
+        "ageSeconds": int(time.time() - t) if isinstance(t, (int, float)) and math.isfinite(t) else None,
     }
 
 
@@ -106,35 +179,53 @@ def _strip_icons(v):
     return v
 
 
-def character_summary(name: str | None = None) -> dict:
-    c, d = load_character(name)
-    p = d.get("player") or {}
-    t = d.get("talents") or {}
+def character_summary(name: str | None = None, realm: str | None = None) -> dict:
+    c, d = load_character(name, realm)
+    p = _table(d.get("player"))
+    t = _table(d.get("talents"))
     money = p.get("money")
+    info = _identity(c, d)
     out = {
-        "name": p.get("name") or c["name"], "realm": p.get("realm") or c["realm"],
+        "name": info.pop("name"), "realm": info.pop("realm"),
         "class": p.get("class"), "race": p.get("race"), "level": p.get("level"),
         "xp": p.get("xp"), "xpMax": p.get("xpMax"), "rested": p.get("rested"),
         "money": money, "gold": round(money / 10000, 2) if isinstance(money, (int, float)) else None,
         "zone": p.get("zone"), "subzone": p.get("subzone"), "mapID": p.get("mapID"), "x": p.get("x"), "y": p.get("y"),
-        "skills": [s for s in d.get("skills") or [] if s.get("cat") != "Languages"],
+        "skills": [s for s in _rows(d.get("skills")) if s.get("cat") != "Languages"],
         "talents": {
             "tabs": [{"name": tab.get("name"), "spent": tab.get("spent"),
-                      "talents": [x for x in tab.get("talents") or [] if x.get("rank")]}
-                     for tab in t.get("tabs") or []],
+                      "talents": [x for x in _rows(tab.get("talents")) if x.get("rank")]}
+                     for tab in _rows(t.get("tabs"))],
             "unspent": t.get("unspent"),
             "loadout": t.get("loadout"),
         },
-        "gear": d.get("gear") or [],
-        "bags": d.get("bags") or [],
-        "actions": d.get("actions") or [],
+        "gear": _rows(d.get("gear")),
+        "bags": _rows(d.get("bags")),
+        "actions": _rows(d.get("actions")),
         "quests": [{"id": q.get("id"), "title": q.get("title"), "level": q.get("level"),
-                    "complete": bool(q.get("complete"))} for q in d.get("quests") or []],
-        "completedCount": len(d.get("completed") or []),
-        **_snapshot_info(c, d),
-        "errors": d.get("errors") or [],
+                    "complete": bool(q.get("complete"))} for q in _rows(d.get("quests"))],
+        "completedCount": len(_values(d.get("completed"))),
+        **info,
+        "errors": _values(d.get("errors")),
     }
     return _strip_icons(out)
+
+
+def open_db() -> tuple[sqlite3.Connection | None, str | None]:
+    """A read-only connection, or None and a message saying why it is unusable."""
+    try:
+        con = gamedata.connect()
+    except sqlite3.DatabaseError:
+        return None, DB_DAMAGED
+    if con is None:
+        return None, DB_MISSING
+    try:
+        for table in ("quests", "npcs", "objects", "items", "item_drops", "zones"):
+            con.execute(f"select 1 from {table} limit 1").fetchall()
+    except sqlite3.DatabaseError:
+        con.close()
+        return None, DB_DAMAGED
+    return con, None
 
 
 def _quest_ref(con, qid) -> dict | None:
@@ -144,69 +235,81 @@ def _quest_ref(con, qid) -> dict | None:
     return {"id": qid, "name": r["name"] if r else None, "level": r["level"] if r else None}
 
 
-def quest_log(name: str | None = None) -> dict:
-    c, d = load_character(name)
-    con = gamedata.connect()
+def _guide(con, qid: int | None) -> dict:
+    """Database fields for one quest in the log; inDatabase is false when it is absent or unreadable."""
+    if qid is None:
+        return {"inDatabase": False}
+    try:
+        det = gamedata.quest_details(con, qid)
+        if not det:
+            return {"inDatabase": False}
+        out = {"inDatabase": True}
+        out.update({k: det[k] for k in ("minLevel", "xp", "text", "giver", "ender", "targets", "rewards")})
+        out["prerequisites"] = [_quest_ref(con, p) for p in det["prerequisites"]]
+        out["next"] = _quest_ref(con, det["next"])
+        return out
+    except ROW_ERRORS:
+        return {"inDatabase": False, "unreadable": True}
+
+
+def quest_log(name: str | None = None, realm: str | None = None) -> dict:
+    c, d = load_character(name, realm)
+    con, problem = open_db()
     quests = []
     try:
-        for q in d.get("quests") or []:
-            item = {"id": q.get("id"), "title": q.get("title"), "level": q.get("level"), "zone": q.get("zone"),
-                    "complete": bool(q.get("complete")), "failed": bool(q.get("failed")),
-                    "objectives": [{"text": o.get("text"), "done": bool(o.get("done"))} for o in q.get("obj") or []]}
+        for q in _rows(d.get("quests")):
+            qid = _int(q.get("id"))
+            item = {"id": qid if qid is not None else q.get("id"), "title": q.get("title"), "level": q.get("level"),
+                    "zone": q.get("zone"), "complete": bool(q.get("complete")), "failed": bool(q.get("failed")),
+                    "objectives": [{"text": o.get("text"), "done": bool(o.get("done"))} for o in _rows(q.get("obj"))]}
             if con is not None:
-                det = gamedata.quest_details(con, q["id"]) if isinstance(q.get("id"), int) else None
-                item["inDatabase"] = det is not None
-                if det:
-                    item.update({k: det[k] for k in ("minLevel", "xp", "text", "giver", "ender", "targets", "rewards")})
-                    item["prerequisites"] = [_quest_ref(con, p) for p in det["prerequisites"]]
-                    item["next"] = _quest_ref(con, det["next"])
+                item.update(_guide(con, qid))
             quests.append(item)
     finally:
         if con is not None:
             con.close()
-    p = d.get("player") or {}
-    out = {"name": p.get("name") or c["name"], "realm": p.get("realm") or c["realm"], "count": len(quests),
-           "quests": quests, **_snapshot_info(c, d), "databaseMissing": con is None}
-    if con is None:
-        out["note"] = "Quests have no givers, targets or coordinates. " + DB_MISSING
+    out = {**_identity(c, d), "count": len(quests), "quests": quests, "databaseMissing": con is None}
+    if problem:
+        out["note"] = "Quests have no givers, targets or coordinates. " + problem
     return out
 
 
 def find(con, table: str, key: str) -> list:
     """Rows by numeric ID, else exact name (any case), else names containing the text."""
-    if key.isdigit():
+    if _is_id(key):
         return con.execute(f"select * from {table} where id=?", (int(key),)).fetchall()
     rows = con.execute(f"select * from {table} where name = ? collate nocase", (key,)).fetchall()
     return rows or con.execute(f"select * from {table} where name like ? limit 15", (f"%{key}%",)).fetchall()
 
 
-def quest_status(quest: str, name: str | None = None) -> dict:
-    c, d = load_character(name)
+def quest_status(quest: str, name: str | None = None, realm: str | None = None) -> dict:
     key = str(quest).strip()
-    done = set(d.get("completed") or [])
-    active = {q.get("id") for q in d.get("quests") or []}
-    con = gamedata.connect()
-    note = None
-    try:
-        if con is not None:
+    if not key:
+        raise ToolError("Pass a quest name (or part of it) or a numeric quest ID in 'quest'.")
+    c, d = load_character(name, realm)
+    done = {_int(x) for x in _values(d.get("completed"))}
+    active = {_int(q.get("id")) for q in _rows(d.get("quests"))}
+    con, problem = open_db()
+    rows, note = None, None
+    if con is not None:
+        try:
             rows = [{"id": r["id"], "name": r["name"], "level": r["level"]} for r in find(con, "quests", key)[:10]]
-        elif key.isdigit():
-            rows, note = [], "Quest names are unknown because the game database is missing."
-        else:
-            raise ToolError(DB_MISSING + " Or pass the numeric quest ID.")
-    finally:
-        if con is not None:
+        except sqlite3.DatabaseError:
+            problem = DB_DAMAGED
+        finally:
             con.close()
-    if not rows and key.isdigit():
+    if rows is None:
+        if not _is_id(key):
+            raise ToolError(problem + " Or pass the numeric quest ID.")
+        rows, note = [], "Quest names are unknown. " + problem
+    if not rows and _is_id(key):
         rows = [{"id": int(key), "name": None, "level": None}]
     if not rows:
         raise ToolError(f"No quest matching {key!r} in the game database. Try a shorter part of the name, "
                         "or a numeric quest ID.")
     for r in rows:
         r["status"] = "completed" if r["id"] in done else "in_quest_log" if r["id"] in active else "not_done"
-    p = d.get("player") or {}
-    out = {"name": p.get("name") or c["name"], "realm": p.get("realm") or c["realm"], "query": key,
-           "matches": rows, **_snapshot_info(c, d)}
+    out = {**_identity(c, d), "query": key, "matches": rows}
     if note:
         out["note"] = note
     return out
@@ -247,18 +350,31 @@ LOOKUPS = {
 def lookup(kind: str, query: str) -> dict:
     table, limit, build = LOOKUPS[kind]
     key = str(query).strip()
-    con = gamedata.connect()
+    con, problem = open_db()
     if con is None:
-        raise ToolError(DB_MISSING)
+        raise ToolError(problem)
     try:
-        rows = find(con, table, key) if key else []
+        try:
+            rows = find(con, table, key) if key else []
+        except sqlite3.DatabaseError as e:
+            raise ToolError(DB_DAMAGED) from e
         if not rows:
             raise ToolError(f"Nothing found for {kind} {key!r}. Try a shorter part of the name, a numeric ID, "
                             "or another kind.")
-        matches = [build(con, r) for r in rows[:limit]]
+        matches, skipped = [], 0
+        for r in rows[:limit]:
+            try:
+                matches.append(build(con, r))
+            except ROW_ERRORS:
+                skipped += 1
     finally:
         con.close()
-    return {"kind": kind, "query": key, "matches": matches, "truncated": len(rows) > limit}
+    if not matches:
+        raise ToolError(f"Found {skipped} {kind} entries for {key!r}, but none could be read. " + DB_DAMAGED)
+    out = {"kind": kind, "query": key, "matches": matches, "truncated": len(rows) > limit}
+    if skipped:
+        out["unreadable"] = skipped
+    return out
 
 
 def list_characters() -> dict:
@@ -266,12 +382,12 @@ def list_characters() -> dict:
     out = []
     for c in saved_variables():
         try:
-            p = read_character(c["path"]).get("player") or {}
-        except (OSError, ValueError, IndexError):  # a half-written file should not break the list
+            p = _table(_table(read_character(c["path"])).get("player"))
+        except READ_ERRORS:  # a half-written or malformed file should not break the list
             p = {}
-        out.append({"name": p.get("name") or c["name"], "realm": c["realm"], "level": p.get("level"),
-                    "class": p.get("class"), "race": p.get("race"), "zone": p.get("zone"),
-                    "updated": int(c["mtime"]), "ageSeconds": int(now - c["mtime"])})
+        out.append({"name": p.get("name") if isinstance(p.get("name"), str) and p.get("name") else c["name"],
+                    "realm": c["realm"], "level": p.get("level"), "class": p.get("class"), "race": p.get("race"),
+                    "zone": p.get("zone"), "updated": int(c["mtime"]), "ageSeconds": int(now - c["mtime"])})
     result = {"characters": out}
     if not out:
         result["note"] = _no_data()
@@ -281,8 +397,10 @@ def list_characters() -> dict:
 # ---------------- Tool definitions ----------------
 FRESHNESS = " Data is only as fresh as the user's last /reload or logout."
 COORDS = " Coordinates are map percentages (x, y from 0 to 100), as used by TomTom's /way command."
-NAME_ARG = {"type": "string", "description": "Character name, any case. Omit for the character saved most recently "
-                                             "(see list_characters)."}
+NAME_ARG = {"type": "string", "description": "Character name, any case, or Name-Realm. Omit for the character "
+                                             "saved most recently (see list_characters)."}
+REALM_ARG = {"type": "string", "description": "Realm, any case. Needed only when two characters share a name "
+                                              "(see list_characters)."}
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 
 
@@ -300,18 +418,18 @@ TOOLS = [
           "position, skills, talents, equipped gear, bag items, action bars with key bindings, and the quest log "
           "titles. Includes the snapshot's date, reason and ageSeconds, completedCount (number of completed "
           "quests, not the list) and any add-on errors. Use it first to answer questions about the character."
-          + COORDS + FRESHNESS, {"name": NAME_ARG}),
+          + COORDS + FRESHNESS, {"name": NAME_ARG, "realm": REALM_ARG}),
     _tool("get_quest_log", "Quest log with guide data",
           "Every quest in the character's quest log with objective progress and, from the local game database: "
           "quest giver, turn-in NPC or object ('ender'), kill/object/item targets with locations, drop sources "
           "with drop rates (%), rewards, prerequisites and the next quest in the chain. Use it to plan what to do "
-          "next or to say where to go for a quest." + COORDS + FRESHNESS, {"name": NAME_ARG}),
+          "next or to say where to go for a quest." + COORDS + FRESHNESS, {"name": NAME_ARG, "realm": REALM_ARG}),
     _tool("quest_status", "Has the character done a quest?",
           "Whether the character has completed a quest, has it in the quest log, or has not done it, for up to "
           "10 quests matching a name or ID. Use it for 'have I done X?' or before suggesting a quest." + FRESHNESS,
           {"quest": {"type": "string", "description": "Quest name (or part of it) or numeric quest ID, e.g. "
                                                       "'The Demon Seed' or '924'."},
-           "name": NAME_ARG}, required=("quest",)),
+           "name": NAME_ARG, "realm": REALM_ARG}, required=("quest",)),
     _tool("lookup", "Look up a quest, NPC, item or object",
           "Search the local game database (built from QuestieDB) by name or ID. quest: giver, turn-in, targets, "
           "drop rates, rewards, chain. npc: level, location, quests it starts and ends, notable drops. item: who "
@@ -322,13 +440,14 @@ TOOLS = [
           required=("kind", "query")),
     _tool("list_characters", "Characters with data",
           "Characters that have ClaudeSync data on this computer, most recently saved first, with realm, level, "
-          "class, race, zone and when each was last saved. Use it to find the right name for the other tools."),
+          "class, race, zone and when each was last saved. Use it to find the right name for the other tools; "
+          "when two characters share a name, pass the realm as well."),
 ]
 TOOL_INDEX = {t["name"]: t for t in TOOLS}
 HANDLERS = {
-    "get_character": lambda a: character_summary(a.get("name")),
-    "get_quest_log": lambda a: quest_log(a.get("name")),
-    "quest_status": lambda a: quest_status(a["quest"], a.get("name")),
+    "get_character": lambda a: character_summary(a.get("name"), a.get("realm")),
+    "get_quest_log": lambda a: quest_log(a.get("name"), a.get("realm")),
+    "quest_status": lambda a: quest_status(a["quest"], a.get("name"), a.get("realm")),
     "lookup": lambda a: lookup(a["kind"], a["query"]),
     "list_characters": lambda a: list_characters(),
 }
@@ -361,11 +480,14 @@ def call_tool(name: str, args: dict) -> dict:
     error = validate(TOOL_INDEX[name]["inputSchema"], args)
     if error is None:
         try:
-            data = HANDLERS[name](args)
-            text = json.dumps(data, ensure_ascii=False)
+            data = _finite(HANDLERS[name](args))
+            text = json.dumps(data, ensure_ascii=False, allow_nan=False)
             return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False}
         except ToolError as e:
             error = str(e)
+        except sqlite3.DatabaseError as e:
+            log(f"{name} failed: {e!r}")
+            error = DB_DAMAGED
         except Exception as e:  # noqa: BLE001 - report it to the agent, keep serving
             log(f"{name} failed: {e!r}")
             error = f"{name} failed unexpectedly: {e}. Try again; if it persists, ask the user to check server logs."
@@ -431,7 +553,7 @@ def _error(rid, code: int, message: str, data=None) -> dict:
 def handle_message(msg) -> dict | None:
     """One parsed JSON-RPC message in, one response (or None for notifications and stray responses) out."""
     if not isinstance(msg, dict):
-        return _error(None, INVALID_REQUEST, "Expected a single JSON-RPC object (batches are not supported)")
+        return _error(None, INVALID_REQUEST, "Expected a JSON-RPC request object")
     rid = msg.get("id")
     has_id = "id" in msg and (isinstance(rid, str) or (isinstance(rid, int) and not isinstance(rid, bool)))
     method = msg.get("method")
@@ -470,7 +592,8 @@ def handle_message(msg) -> dict | None:
         return _error(rid, INTERNAL_ERROR, f"Internal error: {e}")
 
 
-def handle_line(line: bytes | str) -> dict | None:
+def handle_line(line: bytes | str) -> dict | list | None:
+    """One line in; a response, a list of responses for a batch (2025-03-26), or None when nothing is owed."""
     if isinstance(line, bytes):
         try:
             line = line.decode("utf-8")
@@ -481,17 +604,23 @@ def handle_line(line: bytes | str) -> dict | None:
         return None
     try:
         msg = json.loads(line)
-    except ValueError as e:
-        return _error(None, PARSE_ERROR, f"Parse error: {e}")
+    except (ValueError, RecursionError) as e:
+        return _error(None, PARSE_ERROR, f"Parse error: {type(e).__name__}")
+    if isinstance(msg, list):
+        if not msg:
+            return _error(None, INVALID_REQUEST, "Empty batch")
+        responses = [r for r in (handle_message(m) for m in msg) if r is not None]
+        return responses or None
     return handle_message(msg)
 
 
-def encode(msg: dict) -> bytes:
+def encode(msg) -> bytes:
+    msg = _finite(msg)
     try:
-        text = json.dumps(msg, ensure_ascii=False, separators=(",", ":"))
+        text = json.dumps(msg, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         return text.encode("utf-8") + b"\n"
     except UnicodeEncodeError:  # lone surrogates from the client: fall back to \u escapes
-        return json.dumps(msg, separators=(",", ":")).encode("ascii") + b"\n"
+        return json.dumps(msg, allow_nan=False, separators=(",", ":")).encode("ascii") + b"\n"
 
 
 def serve(stdin, stdout) -> None:

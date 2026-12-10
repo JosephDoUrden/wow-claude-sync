@@ -158,6 +158,14 @@ def call(name, arguments=None, rid=1):
     return {"jsonrpc": "2.0", "id": rid, "method": "tools/call", "params": params}
 
 
+def restore_env(saved: dict) -> None:
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
 class Fixture:
     @classmethod
     def make_fixture(cls):
@@ -183,17 +191,14 @@ class DispatchTest(Fixture, unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
-        self.old_env = os.environ.get("WCS_WOW_PATH")
+        self.old_env = {k: os.environ.get(k) for k in ("WCS_WOW_PATH", "WCS_FLAVOUR")}
         self.old_db = gamedata.DB_PATH
-        os.environ["WCS_WOW_PATH"] = self.wow
+        os.environ.update(WCS_WOW_PATH=self.wow, WCS_FLAVOUR="_forever_")
         gamedata.DB_PATH = self.db
 
     def tearDown(self):
         gamedata.DB_PATH = self.old_db
-        if self.old_env is None:
-            os.environ.pop("WCS_WOW_PATH", None)
-        else:
-            os.environ["WCS_WOW_PATH"] = self.old_env
+        restore_env(self.old_env)
 
     def handle(self, msg):
         return mcp_server.handle_message(msg)
@@ -466,7 +471,7 @@ class StdioTest(Fixture, unittest.TestCase):
         cls.tmp.cleanup()
 
     def run_server(self, lines, wow=None, db=None):
-        env = dict(os.environ, WCS_WOW_PATH=wow or self.wow, WCS_DB_PATH=db or self.db)
+        env = dict(os.environ, WCS_WOW_PATH=wow or self.wow, WCS_DB_PATH=db or self.db, WCS_FLAVOUR="_forever_")
         env.pop("PYTHONIOENCODING", None)
         data = b"".join(line if isinstance(line, bytes) else (json.dumps(line, ensure_ascii=False) + "\n").encode()
                         for line in lines)
@@ -507,7 +512,7 @@ class StdioTest(Fixture, unittest.TestCase):
         self.assertEqual(len(out[7]["result"]["structuredContent"]["characters"]), 2)
 
     def test_raw_utf8_on_stdout(self):
-        env = dict(os.environ, WCS_WOW_PATH=self.wow, WCS_DB_PATH=self.db)
+        env = dict(os.environ, WCS_WOW_PATH=self.wow, WCS_DB_PATH=self.db, WCS_FLAVOUR="_forever_")
         req = (json.dumps(call("get_character", {"name": ALT_NAME}), ensure_ascii=False) + "\n").encode("utf-8")
         proc = subprocess.run([sys.executable, SERVER], input=req, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=env, timeout=60)
@@ -532,6 +537,224 @@ class StdioTest(Fixture, unittest.TestCase):
 
     def test_exits_cleanly_on_empty_input(self):
         self.assertEqual(self.run_server([]), [])
+
+    def test_deeply_nested_json_does_not_kill_the_loop(self):
+        out = self.run_server([b"[" * 10000 + b"]" * 10000 + b"\n", {"jsonrpc": "2.0", "id": 9, "method": "ping"}])
+        self.assertEqual(out[0]["error"]["code"], -32700)
+        self.assertEqual(out[1]["id"], 9)
+
+    def test_batch_is_one_line(self):
+        out = self.run_server([
+            [{"jsonrpc": "2.0", "id": 1, "method": "ping"},
+             {"jsonrpc": "2.0", "method": "notifications/initialized"},
+             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}],
+            [{"jsonrpc": "2.0", "method": "notifications/initialized"}],
+            {"jsonrpc": "2.0", "id": 3, "method": "ping"},
+        ])
+        self.assertEqual(len(out), 2)
+        self.assertEqual([r["id"] for r in out[0]], [1, 2])
+        self.assertEqual(out[1]["id"], 3)
+
+
+def strict_loads(text):
+    def reject(c):
+        raise ValueError(f"non-standard JSON constant {c}")
+    return json.loads(text, parse_constant=reject)
+
+
+class HardeningTest(unittest.TestCase):
+    """Awkward data: duplicate names, damaged databases, odd queries, malformed snapshots."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.wow = os.path.join(self.tmp.name, "wow")
+        os.makedirs(os.path.join(self.wow, "_forever_"))
+        self.db = os.path.join(self.tmp.name, "wow.sqlite")
+        write_database(self.db)
+        self.old_env = {k: os.environ.get(k) for k in ("WCS_WOW_PATH", "WCS_FLAVOUR")}
+        self.old_db = gamedata.DB_PATH
+        os.environ.update(WCS_WOW_PATH=self.wow, WCS_FLAVOUR="_forever_")
+        gamedata.DB_PATH = self.db
+        self.age = 1000
+
+    def tearDown(self):
+        gamedata.DB_PATH = self.old_db
+        restore_env(self.old_env)
+        self.tmp.cleanup()
+
+    def add_char(self, realm_folder, folder, content):
+        sv = os.path.join(self.wow, "_forever_", "WTF", "Account", "ACC", realm_folder, folder, "SavedVariables")
+        os.makedirs(sv)
+        path = os.path.join(sv, "ClaudeSync.lua")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        self.age += 1000
+        os.utime(path, (10 ** 9 - self.age, 10 ** 9 - self.age))  # first added = newest
+
+    def result(self, name, arguments=None):
+        resp = mcp_server.handle_message(call(name, arguments))
+        self.assertNotIn("error", resp, resp)
+        return resp["result"]
+
+    def ok(self, name, arguments=None):
+        r = self.result(name, arguments)
+        self.assertFalse(r["isError"], r)
+        self.assertEqual(strict_loads(r["content"][0]["text"]), r["structuredContent"])
+        return r["structuredContent"]
+
+    def err(self, name, arguments=None):
+        r = self.result(name, arguments)
+        self.assertTrue(r["isError"], r)
+        self.assertNotIn("unexpectedly", r["content"][0]["text"])
+        return r["content"][0]["text"]
+
+    def damage(self, sql):
+        con = sqlite3.connect(self.db)
+        con.execute(sql)
+        con.commit()
+        con.close()
+
+    # --- same name on two realms ---------------------------------------------------------------------
+    def test_ambiguous_name_needs_realm(self):
+        self.add_char("Alpha", "Testchar", CHARACTER.replace('"Testrealm"', '"Alpha"'))
+        self.add_char("93", "Testchar-Beta", CHARACTER.replace('"Testrealm"', '"Beta"').replace(
+            '["level"] = 12', '["level"] = 30'))
+        for tool, args in (("get_character", {}), ("get_quest_log", {}), ("quest_status", {"quest": "9002"})):
+            msg = self.err(tool, dict(args, name="testchar"))
+            self.assertIn("realm", msg)
+            self.assertIn("Alpha", msg)
+            self.assertIn("Beta", msg)
+            self.assertEqual(self.ok(tool, dict(args, name="Testchar", realm="beta"))["realm"], "Beta")
+            self.assertEqual(self.ok(tool, dict(args, name="TESTCHAR-alpha"))["realm"], "Alpha")
+        self.assertEqual(self.ok("get_character", {"realm": "BETA"})["level"], 30)
+        self.assertEqual(self.ok("get_character")["realm"], "Alpha")  # no name: newest
+        self.assertIn("Alpha", self.err("get_character", {"name": "Testchar", "realm": "Gamma"}))
+
+    def test_realm_in_schemas(self):
+        tools = {t["name"]: t for t in mcp_server.TOOLS}
+        for name in ("get_character", "get_quest_log", "quest_status"):
+            self.assertEqual(tools[name]["inputSchema"]["properties"]["realm"]["type"], "string")
+        self.assertIn("realm", tools["list_characters"]["description"])
+
+    # --- damaged database ----------------------------------------------------------------------------
+    def check_damaged_database(self):
+        self.add_char("Testrealm", "Testchar", CHARACTER)
+        for tool, args in (("lookup", {"kind": "npc", "query": "Test"}), ("quest_status", {"quest": "Test"})):
+            msg = self.err(tool, args)
+            self.assertIn("damaged", msg)
+            self.assertIn("build_db.py", msg)
+        log = self.ok("get_quest_log")
+        self.assertTrue(log["databaseMissing"])
+        self.assertIn("build_db.py", log["note"])
+        self.assertEqual(log["quests"][0]["title"], "The Test Quest")
+        self.assertEqual(self.ok("quest_status", {"quest": "9002"})["matches"][0]["status"], "completed")
+
+    def test_zero_byte_database(self):
+        open(self.db, "wb").close()
+        self.check_damaged_database()
+
+    def test_file_that_is_not_a_database(self):
+        with open(self.db, "wb") as fh:
+            fh.write(b"definitely not sqlite " * 200)
+        self.check_damaged_database()
+
+    def test_malformed_spawns_skip_one_row(self):
+        self.add_char("Testrealm", "Testchar", CHARACTER)
+        self.damage("update npcs set spawns='{bad' where id=200")
+        self.assertFalse(self.ok("get_quest_log")["quests"][0]["inDatabase"])
+        names = [m["name"] for m in self.ok("lookup", {"kind": "npc", "query": "Test"})["matches"]]
+        self.assertEqual(sorted(names), ["Endo Testwood", "Givera Testwood"])
+
+    def test_malformed_quest_rewards_skip_one_row(self):
+        self.add_char("Testrealm", "Testchar", CHARACTER)
+        self.damage("update items set quest_rewards='[' where id=301")
+        first = self.ok("get_quest_log")["quests"][0]
+        self.assertTrue(first["inDatabase"])
+        self.assertEqual(first["rewards"], [])
+        names = [m["name"] for m in self.ok("lookup", {"kind": "item", "query": "Test"})["matches"]]
+        self.assertEqual(names, ["Test Tusk"])
+
+    def test_malformed_raw_skips_one_quest(self):
+        self.damage("update quests set raw='{' where id=9002")
+        ids = [m["id"] for m in self.ok("lookup", {"kind": "quest", "query": "Test Quest"})["matches"]]
+        self.assertEqual(sorted(ids), [9000, 9001])
+
+    # --- database path with URI-special characters ---------------------------------------------------
+    def test_database_path_with_special_characters(self):
+        folder = os.path.join(self.tmp.name, "a #b %20c")
+        os.makedirs(folder)
+        path = os.path.join(folder, "wow.sqlite")
+        write_database(path)
+        before = sorted(os.listdir(self.tmp.name))
+        gamedata.DB_PATH = path
+        con = gamedata.connect()
+        try:
+            self.assertEqual(con.execute("select name from quests where id=9001").fetchone()[0], "The Test Quest")
+            with self.assertRaises(sqlite3.OperationalError):
+                con.execute("create table x(a)")  # read-only
+        finally:
+            con.close()
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), before)
+
+    # --- odd numeric queries -------------------------------------------------------------------------
+    def test_odd_queries(self):
+        self.add_char("Testrealm", "Testchar", CHARACTER)
+        self.assertIn("No quest", self.err("quest_status", {"quest": "²"}))
+        self.assertIn("Nothing found", self.err("lookup", {"kind": "npc", "query": "²"}))
+        self.assertIn("Nothing found", self.err("lookup", {"kind": "quest", "query": "1" * 25}))
+        self.assertIn("quest", self.err("quest_status", {"quest": "   "}))
+
+    # --- non-finite numbers --------------------------------------------------------------------------
+    def test_non_finite_numbers_become_null(self):
+        self.add_char("Testrealm", "Testchar", CHARACTER.replace('["x"] = 52.5', '["x"] = 1e999'))
+        self.assertIsNone(self.ok("get_character")["x"])
+        strict_loads(mcp_server.encode(mcp_server.handle_message(call("get_character"))).decode("utf-8"))
+        self.assertIsNone(strict_loads(mcp_server.encode({"v": float("nan")}).decode("utf-8"))["v"])
+
+    # --- malformed snapshots -------------------------------------------------------------------------
+    def test_malformed_snapshots(self):
+        self.add_char("Testrealm", "Broken", 'ClaudeSyncDB = "oops"\n')
+        self.add_char("Testrealm", "Odd", """ClaudeSyncDB = {
+            ["player"] = "x", ["talents"] = 5, ["gear"] = "g", ["skills"] = { "a" }, ["actions"] = true,
+            ["bags"] = 3, ["errors"] = "e",
+            ["quests"] = { { ["id"] = "9001", ["title"] = "The Test Quest", ["obj"] = "nope" }, "junk" },
+            ["completed"] = { "9002", 1 },
+        }
+        """)
+        self.add_char("Testrealm", "Testchar", CHARACTER)
+        chars = self.ok("list_characters")["characters"]
+        self.assertEqual([c["name"] for c in chars], ["Broken", "Odd", "Testchar"])
+        self.assertIn("/reload", self.err("get_character", {"name": "Broken"}))
+        odd = self.ok("get_character", {"name": "Odd"})
+        self.assertEqual((odd["name"], odd["gear"], odd["skills"]), ("Odd", [], []))
+        self.assertEqual(self.ok("get_quest_log", {"name": "Odd"})["quests"][0]["objectives"], [])
+        states = {m["id"]: m["status"] for m in self.ok("quest_status", {"quest": "Test", "name": "Odd"})["matches"]}
+        self.assertEqual(states, {9000: "not_done", 9001: "in_quest_log", 9002: "completed"})
+
+    # --- flavour override ----------------------------------------------------------------------------
+    def test_flavour_from_environment(self):
+        import common
+        os.environ["WCS_FLAVOUR"] = "_other_"
+        self.assertEqual(os.path.basename(common.game_dir()), "_other_")
+
+
+class BatchTest(unittest.TestCase):
+    def test_batch(self):
+        line = json.dumps([{"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                           {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                           {"jsonrpc": "2.0", "id": 2, "method": "nope"}, 5])
+        out = mcp_server.handle_line(line)
+        self.assertEqual([r.get("id") for r in out], [1, 2, None])
+        self.assertEqual([r.get("error", {}).get("code") for r in out], [None, -32601, -32600])
+
+    def test_batch_of_notifications_gets_nothing(self):
+        self.assertIsNone(mcp_server.handle_line('[{"jsonrpc": "2.0", "method": "notifications/initialized"}]'))
+
+    def test_empty_batch_is_invalid(self):
+        self.assertEqual(mcp_server.handle_line("[]")["error"]["code"], -32600)
+
+    def test_deep_nesting(self):
+        self.assertEqual(mcp_server.handle_line("[" * 100000 + "]" * 100000)["error"]["code"], -32700)
 
 
 if __name__ == "__main__":

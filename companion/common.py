@@ -31,6 +31,9 @@ def load_config() -> dict:
     env = os.environ.get("WCS_WOW_PATH")
     if env:
         cfg["wow_path"] = env
+    flavour = os.environ.get("WCS_FLAVOUR")
+    if flavour:
+        cfg["flavour"] = flavour
     return cfg
 
 

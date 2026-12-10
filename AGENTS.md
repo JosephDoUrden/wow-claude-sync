@@ -53,7 +53,8 @@ The game writes data only on `/reload`, logout or exit, so ask the user to `/rel
 
 If the `wow-claude-sync` MCP server is connected, prefer its tools: `get_character`, `get_quest_log`,
 `quest_status`, `lookup` (quest, npc, item or object) and `list_characters`. They return the same data as
-structured JSON, including `ageSeconds` for the snapshot. A result with `isError` says what to do next
+structured JSON, including `ageSeconds` for the snapshot. If two characters share a name, pass `realm` (or
+`Name-Realm`). A result with `isError` says what to do next
 (usually: ask the user to `/reload`, or to build the database). If it is not connected and the user wants
 it, follow "Connect your agent (MCP)" in [README.md](README.md). The commands below work either way, and
 raw SQL is only available through them.

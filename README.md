@@ -170,9 +170,12 @@ command = "python"
 args = ['C:\Users\you\wow-claude-sync\companion\mcp_server.py']
 ```
 
-The server reads the same `config.json` as the rest of the companion. Two environment variables override it,
-for example in the client's `env` setting: `WCS_WOW_PATH` (game folder) and `WCS_DB_PATH` (game database,
-default `data\wow.sqlite`). Character data is only as fresh as your last `/reload`; the tools report its age
+The character tools take an optional `name` and `realm` (or `Name-Realm` in `name`); the realm is needed only
+when two characters share a name.
+
+The server reads the same `config.json` as the rest of the companion. Environment variables override it, for
+example in the client's `env` setting: `WCS_WOW_PATH` (game folder), `WCS_FLAVOUR` (client folder such as
+`_forever_`) and `WCS_DB_PATH` (game database, default `data\wow.sqlite`). Character data is only as fresh as your last `/reload`; the tools report its age
 so the agent can ask you to reload.
 
 It speaks MCP revision 2026-07-28 (stateless requests and `server/discover`) and, through the `initialize`

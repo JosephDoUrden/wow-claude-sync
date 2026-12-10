@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import sqlite3
 
 from common import DB_PATH
@@ -11,7 +12,7 @@ from common import DB_PATH
 def connect() -> sqlite3.Connection | None:
     if not os.path.exists(DB_PATH):
         return None
-    con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+    con = sqlite3.connect(pathlib.Path(os.path.abspath(DB_PATH)).as_uri() + "?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     return con
 
@@ -89,7 +90,9 @@ def item_sources(con, item_id: int, limit: int = 3) -> list:
 def quest_rewards(con, quest_id: int) -> list:
     return [dict(x) for x in con.execute(
         "select i.id, i.name, i.item_level ilvl, i.required_level req, i.class, i.subclass "
-        "from items i, json_each(i.quest_rewards) j where i.quest_rewards is not null and j.value = ?",
+        # json_valid: one malformed row must not break the rewards of every quest
+        "from items i, json_each(case when json_valid(i.quest_rewards) then i.quest_rewards else '[]' end) j "
+        "where i.quest_rewards is not null and j.value = ?",
         (quest_id,))]
 
 
