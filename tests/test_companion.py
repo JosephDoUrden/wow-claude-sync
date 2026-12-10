@@ -79,6 +79,12 @@ class AgeTest(unittest.TestCase):
                      [], None):
             self.assertEqual(snapshot_age(data, 900, now=1500), 600, data)
 
+    def test_future_time_falls_back_and_never_goes_negative(self):
+        self.assertEqual(snapshot_age({"time": 9000}, 900, now=1500), 600)  # clock changed after saving
+        self.assertEqual(snapshot_age({"time": 9000}, now=1500), 0)
+        self.assertEqual(snapshot_age({"time": 9000}, 9000, now=1500), 0)
+        self.assertEqual(snapshot_age({}, 1500.4, now=1500), 0)
+
     def test_unknown_without_either(self):
         self.assertIsNone(snapshot_age({"time": "x"}, now=1500))
         self.assertIsNone(snapshot_age(None))

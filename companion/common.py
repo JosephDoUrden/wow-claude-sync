@@ -64,14 +64,16 @@ def addons_dir(cfg: dict | None = None) -> str:
 
 
 def snapshot_age(data, mtime: float | None = None, now: float | None = None) -> int | None:
-    """Seconds since the snapshot was saved: its own `time` field when that is a finite number, else the file's
-    modification time, else None. The game writes the file only on /reload, logout or exit."""
+    """Seconds since the snapshot was saved, never negative: its own `time` field when that is a finite number
+    not in the future (the clock may have changed since), else the file's modification time, else None.
+    The game writes the file only on /reload, logout or exit."""
+    now = time.time() if now is None else now
     t = data.get("time") if isinstance(data, dict) else None
-    if not (isinstance(t, (int, float)) and math.isfinite(t)):
+    if not (isinstance(t, (int, float)) and math.isfinite(t)) or (t > now and mtime is not None):
         t = mtime
     if t is None:
         return None
-    return int((time.time() if now is None else now) - t)
+    return max(0, int(now - t))
 
 
 def age_text(seconds: int | None) -> str:

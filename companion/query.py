@@ -152,7 +152,7 @@ def sql_rows(query: str) -> list:
     if con is None:
         raise mcp_server.ToolError(problem)
     try:
-        return [dict(r) for r in con.execute(query)]
+        return [{k: v.hex() if isinstance(v, bytes) else v for k, v in dict(r).items()} for r in con.execute(query)]
     finally:
         con.close()
 
@@ -177,18 +177,25 @@ def json_data(cmd: str, rest: list):
     return mcp_server.lookup(cmd, arg)
 
 
+def to_json(data) -> str:
+    # ASCII only: a script on Windows may read stdout with the locale code page, not UTF-8.
+    return json.dumps(mcp_server._finite(data), ensure_ascii=True, allow_nan=False, indent=2)
+
+
 def main_json(argv: list) -> None:
+    """Always prints exactly one JSON document; exit code 1 with {"ok": false, "error": ...} on any failure."""
+    code = 1
     try:
         if not argv:
             raise mcp_server.ToolError(f"Pass a command: {', '.join(COMMANDS)}.")
-        data, code = json_data(argv[0], argv[1:]), 0
+        text, code = to_json(json_data(argv[0], argv[1:])), 0
     except mcp_server.ToolError as e:
-        data, code = {"ok": False, "error": str(e)}, 1
+        text = to_json({"ok": False, "error": str(e)})
     except sqlite3.Error as e:
-        data, code = {"ok": False, "error": f"Database error: {e}"}, 1
+        text = to_json({"ok": False, "error": f"Database error: {e}"})
     except Exception as e:  # noqa: BLE001 - a script reading stdout still gets one JSON document
-        data, code = {"ok": False, "error": f"{type(e).__name__}: {e}"}, 1
-    print(json.dumps(mcp_server._finite(data), ensure_ascii=False, allow_nan=False, indent=2))
+        text = to_json({"ok": False, "error": f"{type(e).__name__}: {e}"})
+    print(text)
     if code:
         sys.exit(code)
 

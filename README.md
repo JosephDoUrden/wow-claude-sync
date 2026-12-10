@@ -89,8 +89,8 @@ python companion\query.py quests --json           # the same, as one JSON docume
 ```
 
 `me` says how long ago the game saved the data. Add `--json` anywhere after the command for one JSON document
-on stdout instead of text, with the same fields as the MCP tools below (`sql` gives a list of row objects).
-On an error it prints `{"ok": false, "error": "..."}` and exits with code 1.
+on stdout instead of text, with the same fields as the MCP tools below (`sql` gives a list of row objects,
+with blobs as hex). The JSON is plain ASCII (`Zoë` is written `Zoë`). On an error it prints `{"ok": false, "error": "..."}` and exits with code 1.
 
 The dashboard's status line also shows the age of the data, and asks you to `/reload` once it is more than
 30 minutes old.

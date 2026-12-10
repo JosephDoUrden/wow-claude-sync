@@ -165,7 +165,7 @@ def _identity(c: dict, d: dict) -> dict:
         "realm": c["realm"],
         "date": d.get("date"),
         "reason": d.get("reason"),
-        "ageSeconds": snapshot_age(d),  # the snapshot's own time only; None when it has none
+        "ageSeconds": snapshot_age(d, c["mtime"]),
     }
 
 
@@ -381,13 +381,14 @@ def list_characters() -> dict:
     out = []
     for c in saved_variables():
         try:
-            p = _table(_table(read_character(c["path"])).get("player"))
+            d = _table(read_character(c["path"]))
         except READ_ERRORS:  # a half-written or malformed file should not break the list
-            p = {}
+            d = {}
+        p = _table(d.get("player"))
         out.append({"name": p.get("name") if isinstance(p.get("name"), str) and p.get("name") else c["name"],
                     "realm": c["realm"], "level": p.get("level"), "class": p.get("class"), "race": p.get("race"),
                     "zone": p.get("zone"), "updated": int(c["mtime"]),
-                    "ageSeconds": snapshot_age(None, c["mtime"], now)})
+                    "ageSeconds": snapshot_age(d, c["mtime"], now)})
     result = {"characters": out}
     if not out:
         result["note"] = _no_data()

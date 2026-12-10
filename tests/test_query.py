@@ -193,6 +193,19 @@ class QueryTest(Fixture, unittest.TestCase):
         self.assertIn("Pass", self.json_error("sql", "--json"))
         self.assertIn("Pass", self.json_error("--json"))
 
+    def test_sql_json_blobs_become_hex(self):
+        self.assertEqual(self.json_ok("sql", "select x'00ff' as b, null as n", "--json"), [{"b": "00ff", "n": None}])
+
+    def test_unserialisable_answer_is_still_one_json_error(self):
+        with mock.patch.object(mcp_server, "lookup", return_value={"x": object()}):
+            self.assertIn("TypeError", self.json_error("item", "tusk", "--json"))
+
+    def test_json_output_is_ascii(self):
+        code, out = self.run_cli("me", ALT_NAME, "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.isascii(), out)
+        self.assertEqual(json.loads(out)["name"], ALT_NAME)
+
     def test_json_without_database(self):
         gamedata.DB_PATH = self.missing_db
         self.assertIn("build_db.py", self.json_error("sql", "select 1", "--json"))
@@ -215,17 +228,27 @@ class QuerySubprocessTest(Fixture, unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def run_query(self, *argv):
+    def run_query(self, *argv, encoding=None):
         env = dict(os.environ, WCS_WOW_PATH=self.wow, WCS_DB_PATH=self.db, WCS_FLAVOUR="_forever_")
         env.pop("PYTHONIOENCODING", None)
+        if encoding:
+            env["PYTHONIOENCODING"] = encoding
         return subprocess.run([sys.executable, QUERY, *argv], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=env, timeout=60)
 
-    def test_utf8_json_on_stdout(self):
-        p = self.run_query("me", ALT_NAME, "--json")
+    def test_json_survives_a_legacy_code_page(self):
+        # A script on Windows that reads stdout as text decodes it with the locale code page, such as cp1252.
+        for encoding in (None, "cp1252"):
+            p = self.run_query("me", ALT_NAME, "--json", encoding=encoding)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertTrue(p.stdout.isascii(), p.stdout)
+            self.assertEqual(json.loads(p.stdout.decode("cp1252"))["name"], ALT_NAME)
+
+    def test_sql_blob_over_stdio(self):
+        p = self.run_query("sql", "select x'00ff' as b, null as n", "--json")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn(ALT_NAME.encode("utf-8"), p.stdout)  # not \u escaped
-        self.assertEqual(json.loads(p.stdout.decode("utf-8"))["name"], ALT_NAME)
+        self.assertEqual(p.stderr, b"")
+        self.assertEqual(json.loads(p.stdout), [{"b": "00ff", "n": None}])
 
     def test_error_exit_code(self):
         p = self.run_query("item", "--json", "no such item")
