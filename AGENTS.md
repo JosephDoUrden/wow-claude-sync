@@ -70,7 +70,9 @@ may be off; say so when it matters.
   dashboard, no build step), `scripts/` (PowerShell), `tests/`.
 - Python: standard library only, 3.10+ compatible. Run tests with `python -m unittest discover -s tests -v`.
 - Lua: the add-on must never error. Wrap new snapshot sections in `try(...)` and prefer modern APIs
-  (`C_SpellBook`, `C_Traits`, `C_Container`) with classic fallbacks, since clients differ.
+  (`C_SpellBook`, `C_Traits`, `C_Container`) with classic fallbacks, since clients differ. Lint with
+  `luacheck addon` and run the headless tests with `lua tests/lua/run.lua` (Lua 5.1 or LuaJIT); new WoW API
+  calls go in `.luacheckrc` and in the stub `tests/lua/wow_stub.lua`.
 - `main` is protected: work on a branch and open a pull request; CI must pass and merges are squashed.
 - Never commit Blizzard artwork (icons are fetched at run time), `config.json`, `data/`, `server.log` or anyone's SavedVariables: they are personal.
 - Language: UK English in code, comments, UI text and documentation.
