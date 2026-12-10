@@ -99,6 +99,85 @@ python companion\query.py item "Linen Cloth"      # who drops or sells an item
 **Manage the server**: `scripts\start.ps1`, `scripts\stop.ps1`, and `scripts\uninstall.ps1`
 (`-RemoveAddon` and `-RemoveData` remove the add-on and local data as well). Logs go to `server.log`.
 
+## Connect your agent (MCP)
+
+`companion\mcp_server.py` is an [MCP](https://modelcontextprotocol.io) server over stdio, so Claude Code,
+Claude Desktop, Codex and other MCP clients can query your character through typed tools instead of running
+`query.py`. It is read-only, uses only the Python standard library, and does not need the dashboard server.
+The client starts it on demand; there is nothing to keep running.
+
+| Tool | Returns |
+| --- | --- |
+| `get_character` | Level, XP, gold, zone and position, skills, talents, gear, bags, action bars, snapshot age |
+| `get_quest_log` | Every quest in the log with objectives, giver, turn-in, targets, drop rates, coordinates, rewards |
+| `quest_status` | Completed, in the quest log or not done, by quest name or ID |
+| `lookup` | A quest, NPC, item or object from the game database |
+| `list_characters` | Characters with data, newest first |
+
+The examples assume the repository is in `C:\Users\you\wow-claude-sync`; change the path to yours. If
+`python` is not on your `PATH` (or opens the Microsoft Store), use the full path printed by
+`py -3 -c "import sys; print(sys.executable)"` instead.
+
+**Claude Code** (PowerShell; `--scope user` makes it available in every project):
+
+```powershell
+claude mcp add --transport stdio --scope user wow-claude-sync -- python C:\Users\you\wow-claude-sync\companion\mcp_server.py
+```
+
+Or share it with a project through `.mcp.json` in the project root:
+
+```json
+{
+  "mcpServers": {
+    "wow-claude-sync": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["C:\\Users\\you\\wow-claude-sync\\companion\\mcp_server.py"]
+    }
+  }
+}
+```
+
+Check it with `claude mcp get wow-claude-sync`, or `/mcp` inside Claude Code.
+
+**Claude Desktop**: Settings, Developer, Edit Config opens `%APPDATA%\Claude\claude_desktop_config.json`.
+Add the server, save, then quit and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "wow-claude-sync": {
+      "command": "python",
+      "args": ["C:\\Users\\you\\wow-claude-sync\\companion\\mcp_server.py"]
+    }
+  }
+}
+```
+
+Its stderr goes to `%APPDATA%\Claude\logs\mcp-server-wow-claude-sync.log`.
+
+**Codex** (CLI, IDE extension and desktop app share the same configuration):
+
+```powershell
+codex mcp add wow-claude-sync -- python C:\Users\you\wow-claude-sync\companion\mcp_server.py
+```
+
+Or add this to `~\.codex\config.toml` (or a trusted project's `.codex\config.toml`):
+
+```toml
+[mcp_servers.wow-claude-sync]
+command = "python"
+args = ['C:\Users\you\wow-claude-sync\companion\mcp_server.py']
+```
+
+The server reads the same `config.json` as the rest of the companion. Two environment variables override it,
+for example in the client's `env` setting: `WCS_WOW_PATH` (game folder) and `WCS_DB_PATH` (game database,
+default `data\wow.sqlite`). Character data is only as fresh as your last `/reload`; the tools report its age
+so the agent can ask you to reload.
+
+It speaks MCP revision 2026-07-28 (stateless requests and `server/discover`) and, through the `initialize`
+handshake, 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05.
+
 ## Privacy
 
 Your character data stays on your computer. The server listens on `127.0.0.1` only and nothing about your

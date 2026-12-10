@@ -51,6 +51,13 @@ Prefer live data over memory: quest names, NPC names and coordinates must come f
 The game writes data only on `/reload`, logout or exit, so ask the user to `/reload` if the data looks stale
 (check `date` in the response).
 
+If the `wow-claude-sync` MCP server is connected, prefer its tools: `get_character`, `get_quest_log`,
+`quest_status`, `lookup` (quest, npc, item or object) and `list_characters`. They return the same data as
+structured JSON, including `ageSeconds` for the snapshot. A result with `isError` says what to do next
+(usually: ask the user to `/reload`, or to build the database). If it is not connected and the user wants
+it, follow "Connect your agent (MCP)" in [README.md](README.md). The commands below work either way, and
+raw SQL is only available through them.
+
 | Need | Command |
 | --- | --- |
 | Character summary (level, zone, quest log, skills, talents, gear, bags, action bars) | `python companion/query.py me [name]` |
@@ -66,7 +73,7 @@ may be off; say so when it matters.
 
 ## Working on the code
 
-- Layout: `addon/ClaudeSync` (Lua, runs in game), `companion/` (Python), `web/index.html` (single-file
+- Layout: `addon/ClaudeSync` (Lua, runs in game), `companion/` (Python; `mcp_server.py` is the MCP server), `web/index.html` (single-file
   dashboard, no build step), `scripts/` (PowerShell), `tests/`.
 - Python: standard library only, 3.10+ compatible. Run tests with `python -m unittest discover -s tests -v`.
 - Lua: the add-on must never error. Wrap new snapshot sections in `try(...)` and prefer modern APIs
