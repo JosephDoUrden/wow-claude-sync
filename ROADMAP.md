@@ -5,6 +5,14 @@ Items move to [CHANGELOG.md](CHANGELOG.md) when they ship. Last updated 10 Dec 2
 
 The order can change. If you want something that is not here, open an issue.
 
+## Where this fits
+
+[wow-mcp](https://github.com/Piekario/wow-mcp) covers similar ground with a Go server and a much larger set
+of MCP tools. This project keeps a different shape: one Python process with no packages to install, a
+dashboard you can read without an agent, and a local database of every quest, NPC and item, so it can answer
+questions about quests you have not picked up yet. The roadmap leans on those three things and does not try
+to match tool counts.
+
 ## What stays fixed
 
 - The add-on only reads game state. It never automates play, sends chat or clicks for you.
@@ -19,7 +27,7 @@ Today an agent has to learn the command-line tool from `AGENTS.md`. After this r
 and gets typed tools.
 
 - [ ] **MCP server** over stdio (`companion/mcp_server.py`): character summary, quest log, quest status
-      and quest, NPC, item and object look-ups as tools, with set-up snippets for Claude Code, Claude
+      and quest, NPC, item and object look-ups as five tools, with set-up snippets for Claude Code, Claude
       Desktop and Codex.
 - [ ] **Reject requests with a foreign `Host` header.** A web page can use DNS rebinding to reach a
       server on `127.0.0.1`; checking the header closes that.
@@ -27,6 +35,9 @@ and gets typed tools.
 - [ ] `query.py --json` for scripts.
 - [ ] **Lua checks in CI**: `luacheck` with the WoW globals, and a headless run of the snapshot code
       against a stubbed game API on Lua 5.1.
+- [ ] **Parser regression tests** for the Lua literals other SavedVariables parsers have got wrong: hex and
+      exponent numbers, `.5`, long strings, `--` inside strings, sparse and zero-based integer keys.
+- [ ] **A list of every game API the add-on calls**, and what it will never do, in `docs/`.
 - [ ] **One version number.** It lives in three files today; a test should fail when they disagree.
 - [ ] **Release workflow**: a tag builds `ClaudeSync-<version>.zip` and attaches it to a GitHub release.
 
