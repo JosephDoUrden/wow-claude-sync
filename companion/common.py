@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import glob
 import json
+import math
 import os
 import re
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(ROOT, "config.json")
@@ -59,6 +61,30 @@ def game_dir(cfg: dict | None = None) -> str:
 
 def addons_dir(cfg: dict | None = None) -> str:
     return os.path.join(game_dir(cfg), "Interface", "AddOns")
+
+
+def snapshot_age(data, mtime: float | None = None, now: float | None = None) -> int | None:
+    """Seconds since the snapshot was saved, never negative: its own `time` field when that is a finite number
+    not in the future (the clock may have changed since), else the file's modification time, else None.
+    The game writes the file only on /reload, logout or exit."""
+    now = time.time() if now is None else now
+    t = data.get("time") if isinstance(data, dict) else None
+    if not (isinstance(t, (int, float)) and math.isfinite(t)) or (t > now and mtime is not None):
+        t = mtime
+    if t is None:
+        return None
+    return max(0, int(now - t))
+
+
+def age_text(seconds: int | None) -> str:
+    """'just now', '3 min ago', '1 hour ago', '2 days ago'."""
+    if seconds is None:
+        return "age unknown"
+    for size, unit in ((86400, "day"), (3600, "hour")):
+        if seconds >= size:
+            n = seconds // size
+            return f"{n} {unit}{'' if n == 1 else 's'} ago"
+    return f"{seconds // 60} min ago" if seconds >= 60 else "just now"
 
 
 def saved_variables(cfg: dict | None = None) -> list[dict]:

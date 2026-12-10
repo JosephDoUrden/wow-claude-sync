@@ -9,6 +9,9 @@
   python companion/query.py object <name|id>     game object locations
   python companion/query.py sql "<query>"        read-only SQL against data/wow.sqlite
 
+Add --json anywhere after the command to print one JSON document instead of text (the same structures as the
+MCP tools; sql gives a list of rows). Errors are {"ok": false, "error": "..."} with exit code 1.
+
 Character data comes straight from the game's SavedVariables (written on /reload or logout).
 Coordinates are map percentages (x, y), as used by TomTom's /way command.
 """
@@ -16,11 +19,13 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamedata  # noqa: E402
-from common import read_character, saved_variables  # noqa: E402
+import mcp_server  # noqa: E402 - its data functions back --json
+from common import age_text, read_character, saved_variables, snapshot_age  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -91,7 +96,7 @@ def cmd_me(name):
     c, d = load_char(name)
     p = d.get("player") or {}
     print(f"{p.get('name')} ({c['realm']}) level {p.get('level')} {p.get('race')} {p.get('class')}")
-    print(f"Saved: {d.get('date')} ({d.get('reason')})")
+    print(f"Saved: {d.get('date')} ({d.get('reason')}), {age_text(snapshot_age(d, c['mtime']))}")
     if p.get("xpMax"):
         print(f"XP {p.get('xp')}/{p.get('xpMax')}, rested {p.get('rested')}")
     print(f"Gold {(p.get('money') or 0) / 10000:.2f}g · {p.get('zone')} / {p.get('subzone')} ({p.get('x')}, {p.get('y')})")
@@ -139,7 +144,66 @@ def cmd_done(args):
         print(f"[{r['level']}] {r['name']} (id {r['id']}): {state}")
 
 
+COMMANDS = ("me", "quests", "done", "quest", "npc", "item", "object", "sql")
+
+
+def sql_rows(query: str) -> list:
+    con, problem = mcp_server.open_db()
+    if con is None:
+        raise mcp_server.ToolError(problem)
+    try:
+        return [{k: v.hex() if isinstance(v, bytes) else v for k, v in dict(r).items()} for r in con.execute(query)]
+    finally:
+        con.close()
+
+
+def json_data(cmd: str, rest: list):
+    """The --json answer for one command; raises ToolError with a message for the user."""
+    arg = " ".join(rest)
+    if cmd == "me":
+        return mcp_server.character_summary(arg or None)
+    if cmd == "quests":
+        return mcp_server.quest_log(arg or None)
+    if cmd not in COMMANDS:
+        raise mcp_server.ToolError(f"Unknown command {cmd!r}. Pass one of: {', '.join(COMMANDS)}.")
+    if not arg.strip():
+        what = {"done": "quest", "sql": "query"}.get(cmd, "name or id")
+        raise mcp_server.ToolError(f"Pass a {what}: python companion/query.py {cmd} <{what}>"
+                                   + (" [character]" if cmd == "done" else "") + " --json")
+    if cmd == "done":
+        return mcp_server.quest_status(rest[0], rest[1] if len(rest) > 1 else None)
+    if cmd == "sql":
+        return sql_rows(arg)
+    return mcp_server.lookup(cmd, arg)
+
+
+def to_json(data) -> str:
+    # ASCII only: a script on Windows may read stdout with the locale code page, not UTF-8.
+    return json.dumps(mcp_server._finite(data), ensure_ascii=True, allow_nan=False, indent=2)
+
+
+def main_json(argv: list) -> None:
+    """Always prints exactly one JSON document; exit code 1 with {"ok": false, "error": ...} on any failure."""
+    code = 1
+    try:
+        if not argv:
+            raise mcp_server.ToolError(f"Pass a command: {', '.join(COMMANDS)}.")
+        text, code = to_json(json_data(argv[0], argv[1:])), 0
+    except mcp_server.ToolError as e:
+        text = to_json({"ok": False, "error": str(e)})
+    except sqlite3.Error as e:
+        text = to_json({"ok": False, "error": f"Database error: {e}"})
+    except Exception as e:  # noqa: BLE001 - a script reading stdout still gets one JSON document
+        text = to_json({"ok": False, "error": f"{type(e).__name__}: {e}"})
+    print(text)
+    if code:
+        sys.exit(code)
+
+
 def main():
+    if "--json" in sys.argv[1:]:
+        main_json([a for a in sys.argv[1:] if a != "--json"])
+        return
     if len(sys.argv) < 2:
         print(__doc__)
         return

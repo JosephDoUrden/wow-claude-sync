@@ -21,7 +21,7 @@ import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamedata  # noqa: E402
-from common import addon_version, game_dir, read_character, saved_variables  # noqa: E402
+from common import addon_version, game_dir, read_character, saved_variables, snapshot_age  # noqa: E402
 
 VERSION = addon_version()
 MODERN_VERSIONS = ("2026-07-28",)
@@ -159,14 +159,13 @@ def load_character(name: str | None = None, realm: str | None = None) -> tuple[d
 
 
 def _identity(c: dict, d: dict) -> dict:
-    t = d.get("time")
     p = _table(d.get("player"))
     return {
         "name": p.get("name") if isinstance(p.get("name"), str) and p.get("name") else c["name"],
         "realm": c["realm"],
         "date": d.get("date"),
         "reason": d.get("reason"),
-        "ageSeconds": int(time.time() - t) if isinstance(t, (int, float)) and math.isfinite(t) else None,
+        "ageSeconds": snapshot_age(d, c["mtime"]),
     }
 
 
@@ -382,12 +381,14 @@ def list_characters() -> dict:
     out = []
     for c in saved_variables():
         try:
-            p = _table(_table(read_character(c["path"])).get("player"))
+            d = _table(read_character(c["path"]))
         except READ_ERRORS:  # a half-written or malformed file should not break the list
-            p = {}
+            d = {}
+        p = _table(d.get("player"))
         out.append({"name": p.get("name") if isinstance(p.get("name"), str) and p.get("name") else c["name"],
                     "realm": c["realm"], "level": p.get("level"), "class": p.get("class"), "race": p.get("race"),
-                    "zone": p.get("zone"), "updated": int(c["mtime"]), "ageSeconds": int(now - c["mtime"])})
+                    "zone": p.get("zone"), "updated": int(c["mtime"]),
+                    "ageSeconds": snapshot_age(d, c["mtime"], now)})
     result = {"characters": out}
     if not out:
         result["note"] = _no_data()

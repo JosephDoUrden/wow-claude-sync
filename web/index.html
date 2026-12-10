@@ -34,6 +34,7 @@ nav a:hover{color:var(--gold2);background:#16263f}
 nav select{background:#0b1424;color:var(--ink);border:1px solid var(--line);border-radius:8px;height:36px;padding:0 8px;font:inherit}
 .sync{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--mute);font:700 13px var(--head);white-space:nowrap;padding:8px 4px}
 .sync i{width:10px;height:10px;border-radius:50%;background:#7a3030}.sync.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.sync .stale{color:var(--gold2);border:1px solid var(--gold);border-radius:6px;padding:1px 7px}
 section{margin:22px 0}
 .sh{display:flex;align-items:baseline;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .sh h2{font-size:22px;letter-spacing:.02em}
@@ -89,7 +90,7 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 40px;text-align:center}
 <nav><div class="wrap">
   <a href="#quests">Quests</a><a href="#bars">Action bars</a><a href="#talents">Talents</a><a href="#skills">Skills</a><a href="#gear">Gear &amp; bags</a><a href="#notes">Notes</a>
   <select id="pick" aria-label="Character" hidden></select>
-  <span class="sync" id="sync"><i></i><span id="synct">Connecting…</span></span>
+  <span class="sync" id="sync"><i></i><span id="synct">Connecting…</span><span class="stale" id="stale" title="The game saves only on /reload, logout or exit" hidden>Old data: type /reload in game</span></span>
 </div></nav>
 <main class="wrap">
 <div id="banner"></div>
@@ -214,7 +215,15 @@ function render() {
   $("note").value = localStorage.getItem("wcs.note." + (P.name || "")) || "";
 }
 
-function setSync(on, text) { $("sync").className = "sync" + (on ? " on" : ""); $("synct").textContent = text; }
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const ago = s => s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? plural(Math.floor(s / 3600), "hour") + " ago" : plural(Math.floor(s / 86400), "day") + " ago";
+const STALE = 30 * 60;
+function setSync(on, text, age) {
+  const known = typeof age === "number" && isFinite(age);
+  $("sync").className = "sync" + (on ? " on" : "");
+  $("synct").textContent = text + (known ? ` · saved ${ago(age)}` : "");
+  $("stale").hidden = !(known && age > STALE);
+}
 
 async function loadChars() {
   try {
@@ -231,7 +240,7 @@ async function poll() {
     const d = await r.json();
     if (d.ok) {
       if (d.fileTime !== T) { T = d.fileTime; D = d; render(); loadChars(); }
-      setSync(true, "Game data: " + (d.date || "").slice(11, 16));
+      setSync(true, "Game data: " + (d.date || "").slice(11, 16), d.ageSeconds);
     } else setSync(false, d.error || "No data");
   } catch (e) { setSync(false, "Companion server is not running"); }
 }

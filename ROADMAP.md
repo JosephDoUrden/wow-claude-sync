@@ -31,8 +31,8 @@ and gets typed tools.
       Desktop and Codex.
 - [x] **Reject requests with a foreign `Host` header.** A web page can use DNS rebinding to reach a
       server on `127.0.0.1`; checking the header closes that.
-- [ ] **Data age in every answer** (`ageSeconds`), so an agent knows when to ask for a `/reload`.
-- [ ] `query.py --json` for scripts.
+- [x] **Data age in every answer** (`ageSeconds`), so an agent knows when to ask for a `/reload`.
+- [x] `query.py --json` for scripts.
 - [x] **Lua checks in CI**: `luacheck` with the WoW globals, and a headless run of the snapshot code
       against a stubbed game API on Lua 5.1.
 - [x] **Parser regression tests** for the Lua literals other SavedVariables parsers have got wrong: hex and

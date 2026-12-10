@@ -11,6 +11,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `get_quest_log`, `quest_status`, `lookup` and `list_characters` tools, for Claude Code, Claude Desktop,
   Codex and other MCP clients. Supports MCP 2026-07-28 and, through `initialize`, 2025-11-25 back to
   2024-11-05. Set-up is in the README.
+- `ageSeconds` (seconds since the game saved the snapshot) in `/api/character` and in each entry of
+  `/api/characters`. The dashboard shows the age next to the sync indicator and asks for a `/reload` once the
+  data is more than 30 minutes old, and `query.py me` prints it on the `Saved:` line.
+- `query.py --json` for every command: one JSON document on stdout, with the same fields as the MCP tools
+  (`sql` gives a list of rows, with blobs as hex). The output is plain ASCII, so it reads the same under any
+  code page. Errors are `{"ok": false, "error": "..."}` with exit code 1.
 - `WCS_DB_PATH` and `WCS_FLAVOUR` environment variables to point the companion at another game database or
   client folder.
 - Each GitHub release has a `ClaudeSync-<version>.zip` attached: unzip it into `Interface\AddOns` to install

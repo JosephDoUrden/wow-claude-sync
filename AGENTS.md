@@ -49,7 +49,7 @@ settings, and do not install other add-ons without asking the user.
 
 Prefer live data over memory: quest names, NPC names and coordinates must come from these tools.
 The game writes data only on `/reload`, logout or exit, so ask the user to `/reload` if the data looks stale
-(check `date` in the response).
+(check `ageSeconds`, or `date`, in the response).
 
 If the `wow-claude-sync` MCP server is connected, prefer its tools: `get_character`, `get_quest_log`,
 `quest_status`, `lookup` (quest, npc, item or object) and `list_characters`. They return the same data as
@@ -66,7 +66,10 @@ raw SQL is only available through them.
 | Has the character done a quest? | `python companion/query.py done "<quest name or id>" [name]` |
 | Quest, NPC, item or object look-up | `python companion/query.py quest\|npc\|item\|object "<name or id>"` |
 | Raw SQL (read-only) | `python companion/query.py sql "select ..."` |
+| Any of the above as JSON | add `--json` (errors: `{"ok": false, "error": ...}`, exit code 1) |
 | Same data over HTTP | `GET /api/character[?name=]`, `/api/characters`, `/api/quest?id=`, `/api/health` |
+
+Character answers include `ageSeconds` (JSON and HTTP) or the age on the `Saved:` line (`me`).
 
 Coordinates are map percentages `(x, y)`. The user can paste `/way <zone> <x> <y> <name>` into chat if they
 use the TomTom add-on. The database is built from QuestieDB without its corrections, so a rare NPC position

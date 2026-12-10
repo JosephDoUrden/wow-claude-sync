@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(ROOT, "companion", "mcp_server.py")
@@ -460,6 +461,13 @@ class DispatchTest(Fixture, unittest.TestCase):
         self.assertEqual([(c["name"], c["realm"], c["level"]) for c in chars],
                          [("Testchar", "Testrealm", 12), (ALT_NAME, "Somerealm", 7)])
 
+    def test_list_characters_age_uses_the_snapshot_time(self):
+        with mock.patch("time.time", return_value=1700000000 + 500):  # the made-up snapshots' "time"
+            chars = self.ok("list_characters")["characters"]
+            summary = self.ok("get_character", {"name": ALT_NAME})
+        self.assertEqual([c["ageSeconds"] for c in chars], [500, 500])
+        self.assertEqual(summary["ageSeconds"], 500)
+
 
 class StdioTest(Fixture, unittest.TestCase):
     """Runs the real entry point as a subprocess and talks to it over pipes."""
@@ -729,6 +737,11 @@ class HardeningTest(unittest.TestCase):
         self.assertIn("/reload", self.err("get_character", {"name": "Broken"}))
         odd = self.ok("get_character", {"name": "Odd"})
         self.assertEqual((odd["name"], odd["gear"], odd["skills"]), ("Odd", [], []))
+        odd_file = os.path.join(self.wow, "_forever_", "WTF", "Account", "ACC", "Testrealm", "Odd", "SavedVariables",
+                                "ClaudeSync.lua")
+        with mock.patch("time.time", return_value=os.path.getmtime(odd_file) + 90.5):
+            odd = self.ok("get_character", {"name": "Odd"})
+        self.assertEqual(odd["ageSeconds"], 90)  # no "time" field: the file time counts, as everywhere else
         self.assertEqual(self.ok("get_quest_log", {"name": "Odd"})["quests"][0]["objectives"], [])
         states = {m["id"]: m["status"] for m in self.ok("quest_status", {"quest": "Test", "name": "Odd"})["matches"]}
         self.assertEqual(states, {9000: "not_done", 9001: "in_quest_log", 9002: "completed"})
