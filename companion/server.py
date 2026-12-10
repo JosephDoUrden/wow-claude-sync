@@ -6,10 +6,10 @@ Serves the dashboard in web/ and a small JSON API, on 127.0.0.1 only:
   GET /api/characters                  characters with ClaudeSync data, newest first
   GET /api/character[?name=&realm=]    one character (default: most recently saved), quests enriched
                                        from data/wow.sqlite; add &full=1 for completed quest IDs
-
-Character answers carry ageSeconds: seconds since the snapshot was saved.
   GET /api/quest?id=<questID>          quest details from the game database
   GET /icon/<name>.jpg                 game icon, downloaded once from Wowhead's CDN and cached in data/
+
+Character answers carry ageSeconds: seconds since the snapshot was saved.
 
 The game writes SavedVariables only on /reload, logout or exit.
 
