@@ -38,8 +38,8 @@ and gets typed tools.
 - [ ] **Parser regression tests** for the Lua literals other SavedVariables parsers have got wrong: hex and
       exponent numbers, `.5`, long strings, `--` inside strings, sparse and zero-based integer keys.
 - [ ] **A list of every game API the add-on calls**, and what it will never do, in `docs/`.
-- [ ] **One version number.** It lives in three files today; a test should fail when they disagree.
-- [ ] **Release workflow**: a tag builds `ClaudeSync-<version>.zip` and attaches it to a GitHub release.
+- [x] **One version number**, in the add-on's `.toc`; a test fails when another file hard-codes it.
+- [x] **Release workflow**: a tag builds `ClaudeSync-<version>.zip` and attaches it to a GitHub release.
 
 ## 0.4.0: answers, not dumps
 

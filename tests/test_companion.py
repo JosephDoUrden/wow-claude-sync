@@ -166,6 +166,8 @@ class ServerTest(unittest.TestCase):
         status, body = self.get("/api/health")
         self.assertEqual(status, 200)
         self.assertEqual(body["characters"], 2)
+        import common
+        self.assertEqual(body["version"], common.addon_version())
 
     def test_characters(self):
         _, body = self.get("/api/characters")

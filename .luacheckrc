@@ -22,6 +22,7 @@ read_globals = {
   "Enum",
 
   -- Namespaced APIs
+  "C_AddOns",
   "C_ClassTalents",
   "C_Container",
   "C_Item",
@@ -34,6 +35,9 @@ read_globals = {
 
   -- Frames
   "CreateFrame",
+
+  -- Add-on metadata (classic clients have only the global)
+  "GetAddOnMetadata",
 
   -- Unit and character
   "GetMoney",

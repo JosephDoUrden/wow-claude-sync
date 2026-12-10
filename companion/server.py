@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from common import ROOT, WEB_DIR, load_config, read_character, saved_variables  # noqa: E402
+from common import ROOT, WEB_DIR, addon_version, load_config, read_character, saved_variables  # noqa: E402
 
 if sys.stdout is None or sys.stderr is None:  # pythonw (Task Scheduler) has no console
     _log = open(os.path.join(ROOT, "server.log"), "a", encoding="utf-8", buffering=1)
@@ -37,7 +37,7 @@ if sys.stdout is None or sys.stderr is None:  # pythonw (Task Scheduler) has no 
 import gamedata  # noqa: E402
 import icons  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = addon_version()
 LOCAL_HOST = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(:\d+)?", re.IGNORECASE | re.ASCII)
 _cache: dict = {}
 _lock = threading.Lock()

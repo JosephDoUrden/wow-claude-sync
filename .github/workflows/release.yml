@@ -1,0 +1,131 @@
+name: Release
+
+# Pushing a tag v<version> tests, packages and publishes a GitHub release with ClaudeSync-<version>.zip.
+# Run it by hand (workflow_dispatch) for a dry run: same checks and zip, uploaded as a workflow artifact,
+# no release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.toc.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - id: toc
+        run: echo "version=$(python scripts/release.py version)" >> "$GITHUB_OUTPUT"
+      - name: Tag matches the .toc version
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.toc.outputs.version }}
+        run: |
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match the version in ClaudeSync.toc ($VERSION). Tag v$VERSION, or bump the .toc first."
+            exit 1
+          fi
+      - name: Changelog has a section for this version
+        env:
+          VERSION: ${{ steps.toc.outputs.version }}
+        run: python scripts/release.py notes "$VERSION" > /dev/null
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+
+  lua:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: leafo/gh-actions-lua@v13
+        with:
+          luaVersion: "5.1.5"
+      - uses: leafo/gh-actions-luarocks@v6
+      - run: luarocks install luacheck
+      - run: luacheck addon tests/lua
+      - run: lua tests/lua/run.lua
+
+  dry-run:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [version, test, lua]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build the zip and the notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python scripts/release.py build
+          python scripts/release.py notes "$VERSION" | tee "$RUNNER_TEMP/notes.md"
+          unzip -l "dist/ClaudeSync-$VERSION.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/ClaudeSync-${{ needs.version.outputs.version }}.zip
+          archive: false
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: [version, test, lua]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build the zip and the notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python scripts/release.py build
+          python scripts/release.py notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          unzip -l "dist/ClaudeSync-$VERSION.zip"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" "dist/ClaudeSync-$VERSION.zip" --verify-tag \
+            --title "ClaudeSync $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${prerelease[@]}"

@@ -12,6 +12,7 @@ SERVER = os.path.join(ROOT, "companion", "mcp_server.py")
 sys.path.insert(0, os.path.join(ROOT, "companion"))
 
 import build_db  # noqa: E402
+import common  # noqa: E402
 import gamedata  # noqa: E402
 import mcp_server  # noqa: E402
 
@@ -230,6 +231,7 @@ class DispatchTest(Fixture, unittest.TestCase):
             self.assertEqual(resp["result"]["protocolVersion"], version)
             self.assertIn("tools", resp["result"]["capabilities"])
             self.assertEqual(resp["result"]["serverInfo"]["name"], "wow-claude-sync")
+            self.assertEqual(resp["result"]["serverInfo"]["version"], common.addon_version())
             self.assertTrue(resp["result"]["instructions"])
 
     def test_initialize_answers_latest_for_unknown_version(self):
