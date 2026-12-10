@@ -1,5 +1,6 @@
 """Tests for the companion: Lua parsing, CBOR decoding and the HTTP API (with a made-up character)."""
 import base64
+import http.client
 import json
 import os
 import sys
@@ -199,6 +200,60 @@ class ServerTest(unittest.TestCase):
     def test_dashboard_is_served(self):
         with urllib.request.urlopen(self.base + "/") as r:
             self.assertIn(b"Claude Sync", r.read())
+
+    def raw(self, path, host, method="GET"):
+        """Request with an exact Host header (None sends none); returns status, headers and body."""
+        con = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
+        try:
+            con.putrequest(method, path, skip_host=True)
+            if host is not None:
+                con.putheader("Host", host)
+            con.endheaders()
+            r = con.getresponse()
+            return r.status, r.headers, r.read()
+        finally:
+            con.close()
+
+    def test_foreign_host_is_refused(self):
+        # DNS rebinding: a page on evil.example resolved to 127.0.0.1 must not read anything
+        for path in ("/api/character", "/", "/icon/test_icon.jpg", "/index.html"):
+            status, headers, body = self.raw(path, "evil.example:8137")
+            self.assertEqual(status, 403, path)
+            self.assertEqual(headers["Content-Type"], "application/json; charset=utf-8")
+            self.assertFalse(json.loads(body)["ok"])
+            self.assertNotIn(b"Testchar", body)
+
+    def test_missing_host_is_refused(self):
+        status, _, body = self.raw("/api/character", None)
+        self.assertEqual(status, 403)
+        self.assertFalse(json.loads(body)["ok"])
+
+    def test_head_with_foreign_host_is_refused(self):
+        for path in ("/", "/api/health"):
+            status, _, body = self.raw(path, "evil.example", "HEAD")
+            self.assertEqual(status, 403, path)
+            self.assertEqual(body, b"")
+
+    def test_lookalike_hosts_are_refused(self):
+        for host in ("localhost.evil.example", "127.0.0.1.nip.io", "evil.example:80@localhost", "localhost:",
+                     "localhost:80x", "[::1]x", ""):
+            self.assertEqual(self.raw("/api/health", host)[0], 403, host)
+
+    def test_local_hosts_are_allowed(self):
+        port = self.httpd.server_address[1]
+        for host in (f"localhost:{port}", f"127.0.0.1:{port}", "LOCALHOST", f"[::1]:{port}", "LocalHost"):
+            status, _, body = self.raw("/api/character", host)
+            self.assertEqual(status, 200, host)
+            self.assertTrue(json.loads(body)["ok"])
+        self.assertEqual(self.raw("/icon/test_icon.jpg", f"localhost:{port}")[2], JPEG)
+
+    def test_nosniff_on_every_response(self):
+        port = self.httpd.server_address[1]
+        for path, host in (("/api/health", "localhost"), ("/", "localhost"), ("/icon/test_icon.jpg", "localhost"),
+                           ("/icon/missing_icon.jpg", "localhost"), ("/api/health", "evil.example")):
+            _, headers, _ = self.raw(path, host.replace("localhost", f"localhost:{port}"))
+            self.assertEqual(headers["X-Content-Type-Options"], "nosniff", path)
+            self.assertIsNone(headers["Access-Control-Allow-Origin"])
 
 
 if __name__ == "__main__":
