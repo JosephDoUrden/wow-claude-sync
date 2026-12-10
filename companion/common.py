@@ -15,12 +15,27 @@ DATA_DIR = os.path.join(ROOT, "data")
 # WCS_DB_PATH points the companion at another game database (tests use a small one).
 DB_PATH = os.environ.get("WCS_DB_PATH") or os.path.join(DATA_DIR, "wow.sqlite")
 WEB_DIR = os.path.join(ROOT, "web")
+TOC_PATH = os.path.join(ROOT, "addon", "ClaudeSync", "ClaudeSync.toc")
+UNKNOWN_VERSION = "0.0.0+unknown"
 
 DEFAULTS = {
     "wow_path": r"C:\Program Files (x86)\World of Warcraft",
     "flavour": "_forever_",
     "port": 8137,
 }
+
+
+def addon_version(toc_path: str = TOC_PATH) -> str:
+    """The project version: the `## Version:` line of the add-on's .toc, the single place it is written."""
+    try:
+        with open(toc_path, encoding="utf-8-sig") as fh:
+            for line in fh:
+                m = re.match(r"##\s*Version\s*:\s*(\S+)", line)
+                if m:
+                    return m.group(1)
+    except (OSError, ValueError):  # missing or unreadable file
+        pass
+    return UNKNOWN_VERSION
 
 
 def load_config() -> dict:

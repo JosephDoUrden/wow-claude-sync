@@ -13,6 +13,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   2024-11-05. Set-up is in the README.
 - `WCS_DB_PATH` and `WCS_FLAVOUR` environment variables to point the companion at another game database or
   client folder.
+- Each GitHub release has a `ClaudeSync-<version>.zip` attached: unzip it into `Interface\AddOns` to install
+  the add-on by hand.
 
 ### Fixed
 

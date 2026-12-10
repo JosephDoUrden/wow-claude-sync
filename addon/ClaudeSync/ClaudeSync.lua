@@ -2,6 +2,7 @@
 -- File: WTF\Account\<account>\<realm>\<character>\SavedVariables\ClaudeSync.lua
 -- The game writes it to disk on /reload, logout, exit or character switch.
 
+local ADDON = ...
 local errors = {}
 
 local function try(name, fn)
@@ -10,6 +11,17 @@ local function try(name, fn)
   errors[#errors + 1] = name .. ": " .. tostring(res)
   return nil
 end
+
+-- The version is written once, in the .toc; read it from the client so it cannot drift.
+local function metadataVersion()
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  if not get or not ADDON then return "unknown" end
+  local ok, v = pcall(get, ADDON, "Version")
+  if ok and type(v) == "string" and v ~= "" then return v end
+  return "unknown"
+end
+
+local addonVersion = metadataVersion()
 
 -- Icons are recorded as file IDs (or texture paths on older clients); the companion turns them into names.
 local function itemIcon(id)
@@ -294,7 +306,7 @@ local function snapshot(reason)
   errors = {}
   local db = {
     version = 1,
-    addonVersion = "0.2.0",
+    addonVersion = addonVersion,
     reason = reason,
     time = time(),
     date = date("%Y-%m-%d %H:%M:%S"),

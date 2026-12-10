@@ -56,7 +56,16 @@ local function newState()
                    [19434] = "Aimed Shot" },
     itemNames = { [9002] = "Minor Tonic" },
     macros = { [5] = "Pet attack" },
+    -- .toc fields per add-on name, as GetAddOnMetadata returns them
+    metadata = { ClaudeSync = { Version = "9.8.7-stub" } },
   }
+end
+
+local function addonMetadata(state)
+  return function(name, field)
+    local m = state.metadata[name]
+    return m and m[field] or nil
+  end
 end
 
 local function common(env, state, h)
@@ -124,6 +133,7 @@ local function common(env, state, h)
 end
 
 local function classic(env, state, h)
+  env.GetAddOnMetadata = addonMetadata(state)
   env.GetNumQuestLogEntries = function() return #state.questLog, 3 end
   env.GetQuestLogTitle = function(i)
     local r = state.questLog[i]
@@ -190,6 +200,7 @@ local function classic(env, state, h)
 end
 
 local function modern(env, state, h)
+  env.C_AddOns = { GetAddOnMetadata = addonMetadata(state) }
   env.Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1, Flyout = 2 } }
 
   env.C_QuestLog = {

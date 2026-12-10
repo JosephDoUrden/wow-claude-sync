@@ -36,6 +36,25 @@ lua tests/lua/run.lua     # headless add-on tests
 are squash-merged. Keep each pull request to one change, describe how you tested it (which client and version), and add an
 entry under an `Unreleased` heading in [CHANGELOG.md](CHANGELOG.md).
 
+## Releasing
+
+The version is written in one place: `## Version:` in `addon/ClaudeSync/ClaudeSync.toc`. The add-on reads it
+from the client at run time and the companion reads it from the .toc, so do not repeat it anywhere else.
+
+1. In a pull request, bump `## Version:` and rename `## [Unreleased]` in `CHANGELOG.md` to
+   `## [x.y.z] - YYYY-MM-DD`, adding an empty `## [Unreleased]` above it.
+2. After it is merged, tag that commit and push the tag:
+   ```sh
+   git tag -s vx.y.z -m "vx.y.z" && git push origin vx.y.z
+   ```
+3. The [release workflow](.github/workflows/release.yml) checks that the tag matches the .toc, runs the tests,
+   builds `ClaudeSync-x.y.z.zip` (a `ClaudeSync/` folder to unzip into `Interface\AddOns`) and publishes a
+   GitHub release with that version's changelog section as its notes.
+
+To try the workflow without releasing, run it from the Actions tab (Run workflow): it builds the zip and
+uploads it as a workflow artifact. Locally: `python scripts/release.py build` and
+`python scripts/release.py notes x.y.z`.
+
 ## Supporting another client
 
 1. Add its interface number to the `## Interface:` line in `addon/ClaudeSync/ClaudeSync.toc`.

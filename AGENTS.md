@@ -75,7 +75,7 @@ may be off; say so when it matters.
 ## Working on the code
 
 - Layout: `addon/ClaudeSync` (Lua, runs in game), `companion/` (Python; `mcp_server.py` is the MCP server), `web/index.html` (single-file
-  dashboard, no build step), `scripts/` (PowerShell), `tests/`.
+  dashboard, no build step), `scripts/` (PowerShell, and `release.py` for the release workflow), `tests/`.
 - Python: standard library only, 3.10+ compatible. Run tests with `python -m unittest discover -s tests -v`.
 - Lua: the add-on must never error. Wrap new snapshot sections in `try(...)` and prefer modern APIs
   (`C_SpellBook`, `C_Traits`, `C_Container`) with classic fallbacks, since clients differ. Lint with

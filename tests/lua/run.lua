@@ -172,6 +172,7 @@ for _, profile in ipairs({ "classic", "modern" }) do
     ok(db, "ClaudeSyncDB was not set")
     eq(db.errors, {}, "errors")
     eq(db.version, 1, "version")
+    eq(db.addonVersion, "9.8.7-stub", "addonVersion")
     eq(db.reason, "slash", "reason")
     eq(db.time, 1765000000, "time")
     eq(db.date, os.date("%Y-%m-%d %H:%M:%S", 1765000000), "date")
@@ -289,6 +290,45 @@ for _, profile in ipairs({ "classic", "modern" }) do
     if profile == "classic" then eq(h.queried, 1, "QueryQuestsCompleted calls") end
   end)
 end
+
+test("modern: the version comes from C_AddOns, and the add-on asks under its own name", function()
+  local h = stub.new("modern")
+  local asked = {}
+  h.env.C_AddOns.GetAddOnMetadata = function(name, field)
+    asked[#asked + 1] = name .. "/" .. field
+    return "1.2.3"
+  end
+  h.env.GetAddOnMetadata = function() return "global" end
+  h.load(ADDON_FILE)
+  eq(h.slash().addonVersion, "1.2.3", "addonVersion")
+  eq(asked, { "ClaudeSync/Version" }, "metadata calls")
+end)
+
+test("classic: the version comes from the global GetAddOnMetadata", function()
+  local h = stub.new("classic")
+  ok(h.env.C_AddOns == nil, "classic profile has C_AddOns")
+  h.load(ADDON_FILE)
+  eq(h.slash().addonVersion, "9.8.7-stub", "addonVersion")
+end)
+
+test("the version falls back to \"unknown\" and never throws", function()
+  local cases = {
+    ["no API"] = function(env) env.GetAddOnMetadata = nil end,
+    ["API throws"] = function(env) env.GetAddOnMetadata = function() error("no metadata") end end,
+    ["empty value"] = function(env) env.GetAddOnMetadata = function() return "" end end,
+    ["not a string"] = function(env) env.GetAddOnMetadata = function() return 7 end end,
+    ["field missing"] = function(_, state) state.metadata.ClaudeSync = {} end,
+  }
+  for label, setup in pairs(cases) do
+    local h = stub.new("classic")
+    setup(h.env, h.state)
+    local okLoad, err = pcall(h.load, ADDON_FILE)
+    ok(okLoad, label .. ": loading threw: " .. tostring(err))
+    local db = h.slash()
+    eq(db.addonVersion, "unknown", label)
+    eq(db.errors, {}, label .. " errors")
+  end
+end)
 
 -- Runner -------------------------------------------------------------------------------------------
 

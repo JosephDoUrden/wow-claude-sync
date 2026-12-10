@@ -21,9 +21,9 @@ import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamedata  # noqa: E402
-from common import game_dir, read_character, saved_variables  # noqa: E402
+from common import addon_version, game_dir, read_character, saved_variables  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = addon_version()
 MODERN_VERSIONS = ("2026-07-28",)
 LEGACY_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")  # newest first
 SUPPORTED_VERSIONS = MODERN_VERSIONS + LEGACY_VERSIONS
