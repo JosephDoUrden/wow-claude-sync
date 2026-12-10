@@ -3,6 +3,7 @@ import base64
 import http.client
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -228,6 +229,25 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertFalse(json.loads(body)["ok"])
 
+    def send(self, request: bytes) -> bytes:
+        with socket.create_connection(("127.0.0.1", self.httpd.server_address[1]), timeout=5) as s:
+            s.sendall(request)
+            out = b""
+            while chunk := s.recv(65536):
+                out += chunk
+            return out
+
+    def test_duplicate_host_is_refused(self):
+        for hosts in (("localhost", "evil.example"), ("evil.example", "localhost")):
+            lines = "".join(f"Host: {h}\r\n" for h in hosts)
+            reply = self.send(f"GET /api/character HTTP/1.1\r\n{lines}\r\n".encode())
+            self.assertTrue(reply.startswith(b"HTTP/1.0 403"), hosts)
+            self.assertNotIn(b"Testchar", reply)
+
+    def test_malformed_request_line_gets_an_error_reply(self):
+        reply = self.send(b"GET / HTTP/x\r\nHost: localhost\r\n\r\n")
+        self.assertIn(b"400", reply)  # it used to crash and send nothing
+
     def test_head_with_foreign_host_is_refused(self):
         for path in ("/", "/api/health"):
             status, _, body = self.raw(path, "evil.example", "HEAD")
@@ -250,7 +270,7 @@ class ServerTest(unittest.TestCase):
     def test_nosniff_on_every_response(self):
         port = self.httpd.server_address[1]
         for path, host in (("/api/health", "localhost"), ("/", "localhost"), ("/icon/test_icon.jpg", "localhost"),
-                           ("/icon/missing_icon.jpg", "localhost"), ("/api/health", "evil.example")):
+                           ("/icon/..%2Fx.jpg", "localhost"), ("/api/health", "evil.example")):
             _, headers, _ = self.raw(path, host.replace("localhost", f"localhost:{port}"))
             self.assertEqual(headers["X-Content-Type-Options"], "nosniff", path)
             self.assertIsNone(headers["Access-Control-Allow-Origin"])

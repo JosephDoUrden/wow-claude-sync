@@ -172,7 +172,8 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def end_headers(self):
-        if self.path == "/" or self.path.endswith(".html"):
+        path = getattr(self, "path", "")  # not set when the request line could not be parsed
+        if path == "/" or path.endswith(".html"):
             self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
