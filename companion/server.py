@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import threading
 from functools import partial
@@ -37,6 +38,7 @@ import gamedata  # noqa: E402
 import icons  # noqa: E402
 
 VERSION = "0.2.0"
+LOCAL_HOST = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(:\d+)?", re.IGNORECASE | re.ASCII)
 _cache: dict = {}
 _lock = threading.Lock()
 
@@ -102,6 +104,25 @@ def health() -> dict:
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def parse_request(self):
+        # Runs before every do_* method, so no route can skip it. Refusing other host names stops
+        # DNS rebinding: a web page whose domain resolves to 127.0.0.1 would otherwise read the API.
+        if not super().parse_request():
+            return False
+        hosts = self.headers.get_all("Host") or []
+        if len(hosts) == 1 and LOCAL_HOST.fullmatch(hosts[0].strip()):
+            return True
+        raw = json.dumps({"ok": False, "error": "Host must be localhost"}).encode("utf-8")
+        self.close_connection = True
+        self.send_response(403)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(raw)
+        return False
+
     def do_GET(self):
         url = urlparse(self.path)
         if url.path.startswith("/icon/") and url.path.endswith(".jpg"):
@@ -151,8 +172,10 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def end_headers(self):
-        if self.path == "/" or self.path.endswith(".html"):
+        path = getattr(self, "path", "")  # not set when the request line could not be parsed
+        if path == "/" or path.endswith(".html"):
             self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
 
     def log_message(self, fmt, *args):

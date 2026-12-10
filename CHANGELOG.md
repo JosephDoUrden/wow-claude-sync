@@ -10,6 +10,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - An empty snapshot (no gear and no XP data, as the client sometimes reports when logging out from a loading
   screen or after a disconnect) no longer overwrites the last good snapshot in the session.
 
+### Security
+
+- A web page whose host name was made to resolve to 127.0.0.1 (DNS rebinding) could read your character data
+  from the local server. The server now refuses any request whose `Host` header is not `localhost`,
+  `127.0.0.1` or `[::1]`, and sends `X-Content-Type-Options: nosniff` on every response.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

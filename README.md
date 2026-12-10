@@ -102,7 +102,8 @@ python companion\query.py item "Linen Cloth"      # who drops or sells an item
 ## Privacy
 
 Your character data stays on your computer. The server listens on `127.0.0.1` only and nothing about your
-character is uploaded anywhere. The only outgoing requests are for icons: the installer downloads the public
+character is uploaded anywhere. It also refuses requests addressed to any host name other than `localhost`,
+`127.0.0.1` or `[::1]`, so a web page cannot reach it by pointing its own domain at your computer. The only outgoing requests are for icons: the installer downloads the public
 icon list from wago.tools, and the server fetches each icon image from Wowhead's CDN by its name the first
 time it is shown, then caches it in `data\icon-cache`. Your browser talks only to the local server. Your assistant sees your character data only when it reads
 it with the commands above. `config.json`, `data/` and `server.log` are ignored by Git.
