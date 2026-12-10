@@ -21,6 +21,15 @@ python companion\server.py --port 8140    # run a second server next to the inst
 The add-on is plain Lua with no build step: after editing it, run `scripts\install.ps1 -SkipDatabase` to
 copy it into the game, then `/reload`.
 
+Lua: the add-on is checked with [luacheck](https://github.com/lunarmodules/luacheck) (configuration in
+`.luacheckrc`) and tested headlessly against a stub of the WoW API in `tests/lua/`, in a classic and a modern
+API profile. Both need only Lua 5.1 (or LuaJIT) and luacheck:
+
+```sh
+luacheck addon            # lint; declare any new WoW API you call in .luacheckrc
+lua tests/lua/run.lua     # headless add-on tests
+```
+
 ## Pull requests
 
 `main` is protected: every change goes through a pull request, all CI checks must pass, and pull requests

@@ -2,7 +2,6 @@
 -- File: WTF\Account\<account>\<realm>\<character>\SavedVariables\ClaudeSync.lua
 -- The game writes it to disk on /reload, logout, exit or character switch.
 
-local ADDON = ...
 local errors = {}
 
 local function try(name, fn)
@@ -169,7 +168,8 @@ local function snapSkills()
     for i = 1, 5 do
       if idx[i] then
         local name, _, rank, max = GetProfessionInfo(idx[i])
-        list[#list + 1] = { name = name, cat = (i <= 2) and "Professions" or "Secondary Skills", rank = rank, max = max }
+        local cat = (i <= 2) and "Professions" or "Secondary Skills"
+        list[#list + 1] = { name = name, cat = cat, rank = rank, max = max }
       end
     end
   end
@@ -185,7 +185,8 @@ local function snapTalents()
       for i = 1, GetNumTalents(t) do
         local name, icon, tier, col, rank, maxRank = GetTalentInfo(t, i)
         if name then
-          tab.talents[#tab.talents + 1] = { name = name, tier = tier, col = col, rank = rank, max = maxRank, icon = icon }
+          tab.talents[#tab.talents + 1] = { name = name, tier = tier, col = col, rank = rank, max = maxRank,
+                                            icon = icon }
           tab.spent = tab.spent + (rank or 0)
         end
       end
@@ -214,8 +215,8 @@ local function snapTalents()
           local d = C_Traits.GetDefinitionInfo(e.definitionID)
           if d then sid = d.spellID; name = spellName(sid) or d.overrideName end
         end
-        tab.talents[#tab.talents + 1] = { name = name, rank = n.activeRank, max = n.maxRanks, node = nid, spell = sid, icon = spellIcon(sid),
-                                          x = n.posX, y = n.posY }
+        tab.talents[#tab.talents + 1] = { name = name, rank = n.activeRank, max = n.maxRanks, node = nid, spell = sid,
+                                          icon = spellIcon(sid), x = n.posX, y = n.posY }
         tab.spent = tab.spent + n.activeRank
       end
     end
@@ -348,7 +349,8 @@ SLASH_CLAUDESYNC1 = "/claude"
 SlashCmdList.CLAUDESYNC = function()
   local db = snapshot("slash")
   local p = db.player or {}
-  print(string.format("|cffffd100Claude Sync:|r %s level %s: %d quests in log, %d completed. Type /reload to write it to disk.",
+  print(string.format("|cffffd100Claude Sync:|r %s level %s: %d quests in log, %d completed. "
+    .. "Type /reload to write it to disk.",
     tostring(p.name), tostring(p.level), db.quests and #db.quests or 0, db.completed and #db.completed or 0))
   if #db.errors > 0 then print("|cffff4444Errors:|r " .. table.concat(db.errors, " | ")) end
 end
