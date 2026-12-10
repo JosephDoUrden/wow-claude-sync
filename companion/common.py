@@ -88,96 +88,171 @@ def read_character(path: str) -> dict:
         return parse_lua(fh.read()).get("ClaudeSyncDB") or {}
 
 
+_WS = re.compile(r"(?:[ \t\n\r\f\v]+|--\[(=*)\[.*?\]\1\]|--(?!\[=*\[)[^\r\n]*)*", re.S)
+_WS_START = " \t\n\r\f\v-"  # plus "", so end of input takes the slow path
+_LONG = re.compile(r"\[(=*)\[")
+_RUN = {'"': re.compile(r'[^"\\]*'), "'": re.compile(r"[^'\\]*")}
+_DEC = re.compile(r"[0-9]{1,3}")
+_ESC = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
+# Hex, then the non-finite spellings C runtimes print (1.#INF, -1.#IND, inf, -nan(ind)), then decimals.
+_NUM = re.compile(r"(-?)(?:0[xX]([0-9a-fA-F]+)|([0-9]+\.#[A-Za-z]+[0-9]*|(?i:inf|nan)(?:\([A-Za-z]*\))?)"
+                  r"|((?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?))(?![\w.])")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_FKEY = re.compile(r'\[(?:(-?[0-9]+)|"([^"\\]*)")\][ \t]*=(?!=)')
+_KEY = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)")
+_WORDS = {"true": True, "false": False, "nil": None}
+_MAX_DEPTH = 200
+
+
 def parse_lua(src: str) -> dict:
     """Parse a WoW SavedVariables file (assignments of Lua literals) into Python values.
 
-    Tables with only consecutive integer keys (or no keys at all) become lists.
+    Tables with only consecutive integer keys (or no keys at all) become lists. Non-finite numbers become
+    None so the result stays valid JSON. Malformed or truncated input raises ValueError.
     """
-    pos = 0
+    pos = 1 if src.startswith("\ufeff") else 0
     n = len(src)
+    depth = 0
+
+    def fail(what):
+        raise ValueError(f"{what} at {pos}: {src[pos:pos + 30]!r}")
 
     def ws():
         nonlocal pos
-        while pos < n:
-            if src[pos].isspace():
-                pos += 1
-            elif src.startswith("--", pos):
-                e = src.find("\n", pos)
-                pos = n if e < 0 else e + 1
-            else:
-                break
+        if src[pos:pos + 1] not in _WS_START:
+            return
+        pos = _WS.match(src, pos).end()
+        if src.startswith("--", pos):
+            fail("unfinished comment")
+
+    def expect(c):
+        nonlocal pos
+        ws()
+        if not src.startswith(c, pos):
+            fail(f"expected {c!r}")
+        pos += 1
 
     def string():
         nonlocal pos
         q = src[pos]
-        pos += 1
-        out = []
-        while src[pos] != q:
-            c = src[pos]
-            if c == "\\":
-                pos += 1
-                c = src[pos]
-                if c.isdigit():
-                    m = re.match(r"\d{1,3}", src[pos:pos + 3])
-                    out.append(chr(int(m.group())))
-                    pos += len(m.group())
-                    continue
-                out.append({"n": "\n", "t": "\t", "r": "\r"}.get(c, c))
-            else:
-                out.append(c)
+        run = _RUN[q]
+        m = run.match(src, pos + 1)
+        pos = m.end()
+        if src.startswith(q, pos):
             pos += 1
-        pos += 1
-        return "".join(out)
+            return m.group()
+        # Escapes: collect bytes, since the client writes UTF-8 as decimal escapes (\226\128\147 is one dash).
+        buf = bytearray(m.group().encode("utf-8", "surrogatepass"))
+        while True:
+            if pos < n and src[pos] == q:
+                pos += 1
+                return buf.decode("utf-8", "replace")
+            if pos + 1 >= n:
+                fail("unfinished string")
+            c = src[pos + 1]
+            m = _DEC.match(src, pos + 1)
+            if m:
+                if int(m.group()) > 255:
+                    fail("escape too large")
+                buf.append(int(m.group()))
+                pos = m.end()
+            elif c in "\r\n":  # backslash-newline; \r\n and \n\r count as one
+                buf.append(10)
+                pos += 3 if src[pos + 2:pos + 3] == ("\n" if c == "\r" else "\r") else 2
+            else:
+                buf += _ESC.get(c, c).encode("utf-8", "surrogatepass")
+                pos += 2
+            m = run.match(src, pos)
+            buf += m.group().encode("utf-8", "surrogatepass")
+            pos = m.end()
 
-    num_re = re.compile(r"-?\d+(\.\d+)?([eE][-+]?\d+)?")
-    key_re = re.compile(r"([A-Za-z_]\w*)\s*=")
+    def long_string(m):
+        nonlocal pos
+        close = "]" + m.group(1) + "]"
+        e = src.find(close, m.end())
+        if e < 0:
+            fail("unfinished long string")
+        s = re.sub(r"\r\n?|\n\r", "\n", src[m.end():e])
+        pos = e + len(close)
+        return s[1:] if s.startswith("\n") else s
 
-    def value():
+    def value(key=False):
         nonlocal pos
         ws()
-        c = src[pos]
-        if c in "\"'":
+        c = src[pos:pos + 1]
+        if c == '"' or c == "'":
             return string()
         if c == "{":
             return table()
-        m = num_re.match(src, pos)
+        if c == "[":
+            m = _LONG.match(src, pos)
+            if m:
+                return long_string(m)
+        m = _NUM.match(src, pos)
         if m:
             pos = m.end()
-            return float(m.group()) if m.group(1) or m.group(2) else int(m.group())
-        for word, v in (("true", True), ("false", False), ("nil", None)):
-            if src.startswith(word, pos):
-                pos += len(word)
-                return v
-        raise ValueError(f"unexpected input at {pos}: {src[pos:pos + 30]!r}")
+            sign, hx, odd, dec = m.groups()
+            if hx:
+                return int(sign + hx, 16)
+            if odd:
+                v = float(sign + ("inf" if "INF" in odd.upper() else "nan"))
+            elif "." in dec or "e" in dec or "E" in dec:
+                v = float(m.group())
+            else:
+                return int(m.group())
+            return v if key or v - v == 0 else None  # inf and nan fail v - v == 0
+        m = _NAME.match(src, pos)
+        if m and m.group() in _WORDS:
+            pos = m.end()
+            return _WORDS[m.group()]
+        fail("unexpected input" if c else "unexpected end of input")
 
     def table():
-        nonlocal pos
+        nonlocal pos, depth
+        depth += 1
+        if depth > _MAX_DEPTH:
+            fail("tables nested too deeply")
         pos += 1
         d, arr = {}, []
         while True:
             ws()
-            if src[pos] == "}":
+            c = src[pos:pos + 1]
+            if c == "}":
                 pos += 1
                 break
-            if src[pos] == "[":
+            m = _FKEY.match(src, pos) if c == "[" else None
+            if m:  # fast path for the client's usual [123] = and ["name"] =
+                pos = m.end()
+                d[int(m.group(1)) if m.group(1) is not None else m.group(2)] = value()
+            elif c == "[" and not _LONG.match(src, pos):
                 pos += 1
-                k = value()
-                ws(); pos += 1  # ]
-                ws(); pos += 1  # =
+                k = value(key=True)
+                expect("]")
+                expect("=")
+                if isinstance(k, bool):  # True == 1 in Python; JSON writes these keys as "true"/"false" anyway
+                    k = "true" if k else "false"
+                elif isinstance(k, float) and k.is_integer():
+                    k = int(k)  # Lua treats t[1.0] as t[1]
+                elif k is None or isinstance(k, (list, dict)):
+                    fail("unsupported table key")
                 d[k] = value()
             else:
-                m = key_re.match(src, pos)
+                m = _KEY.match(src, pos)
                 if m:
                     pos = m.end()
                     d[m.group(1)] = value()
                 else:
                     arr.append(value())
             ws()
-            if pos < n and src[pos] in ",;":
+            c = src[pos:pos + 1]
+            if c == "," or c == ";":
                 pos += 1
+            elif c != "}":
+                fail("expected ',' or '}'")
+        depth -= 1
         if not d and not arr:
             return []
-        if d and not arr and all(isinstance(k, int) for k in d):
+        if d and not arr and all(type(k) is int for k in d):
             keys = sorted(d)
             if keys == list(range(1, len(keys) + 1)):
                 return [d[k] for k in keys]
@@ -189,13 +264,19 @@ def parse_lua(src: str) -> dict:
         return d
 
     result = {}
-    while True:
-        ws()
-        if pos >= n:
-            break
-        m = key_re.match(src, pos)
-        if not m:
-            raise ValueError(f"expected an assignment at {pos}: {src[pos:pos + 30]!r}")
-        pos = m.end()
-        result[m.group(1)] = value()
+    try:
+        while True:
+            ws()
+            if pos >= n:
+                break
+            m = _KEY.match(src, pos)
+            if not m:
+                fail("expected an assignment")
+            pos = m.end()
+            result[m.group(1)] = value()
+            ws()
+            if src.startswith(";", pos):
+                pos += 1
+    except RecursionError:
+        raise ValueError("tables nested too deeply") from None
     return result
