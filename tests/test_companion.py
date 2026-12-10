@@ -10,11 +10,12 @@ import threading
 import unittest
 import urllib.request
 from functools import partial
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "companion"))
 
-from common import parse_lua  # noqa: E402
+from common import age_text, parse_lua, snapshot_age  # noqa: E402
 import build_db  # noqa: E402
 
 SAMPLE = r'''
@@ -66,6 +67,31 @@ class ParseLuaTest(unittest.TestCase):
 
     def test_escapes(self):
         self.assertEqual(parse_lua(r'x = "a\nb\\c\65"')["x"], "a\nb\\cA")
+
+
+class AgeTest(unittest.TestCase):
+    def test_snapshot_time_wins_over_file_time(self):
+        self.assertEqual(snapshot_age({"time": 1000}, 900, now=1500), 500)
+        self.assertEqual(snapshot_age({"time": 1000.9}, now=1500), 499)
+
+    def test_falls_back_to_file_time(self):
+        for data in ({}, {"time": "yesterday"}, {"time": None}, {"time": float("inf")}, {"time": float("nan")},
+                     [], None):
+            self.assertEqual(snapshot_age(data, 900, now=1500), 600, data)
+
+    def test_unknown_without_either(self):
+        self.assertIsNone(snapshot_age({"time": "x"}, now=1500))
+        self.assertIsNone(snapshot_age(None))
+
+    def test_uses_the_clock(self):
+        with mock.patch("time.time", return_value=2000.5):
+            self.assertEqual(snapshot_age({"time": 1000}), 1000)
+
+    def test_age_text(self):
+        for seconds, text in ((None, "age unknown"), (-30, "just now"), (0, "just now"), (59, "just now"),
+                              (60, "1 min ago"), (3599, "59 min ago"), (3600, "1 hour ago"), (7200, "2 hours ago"),
+                              (86399, "23 hours ago"), (86400, "1 day ago"), (400000, "4 days ago")):
+            self.assertEqual(age_text(seconds), text, seconds)
 
 
 class CborTest(unittest.TestCase):
@@ -132,6 +158,7 @@ class ServerTest(unittest.TestCase):
         with open(alt, "w", encoding="utf-8") as fh:
             fh.write(SAMPLE.replace("Testchar", "Alt"))
         os.utime(alt, (1, 1))
+        cls.alt = alt
         os.environ["WCS_WOW_PATH"] = cls.tmp.name
         os.environ["WCS_FLAVOUR"] = "_forever_"  # ignore the flavour in a contributor's config.json
         import icons
@@ -186,6 +213,31 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(body["completedCount"], 2)
         _, full = self.get("/api/character?name=testchar&full=1")
         self.assertEqual(full["completed"], [1, 2])
+
+    def test_character_age_is_computed_per_request(self):
+        import server
+        _, first = self.get("/api/character")
+        saved = first["fileTime"]  # this snapshot has no "time" field, so the file time counts
+        self.assertIsInstance(first["ageSeconds"], int)
+        for delay in (100, 5000):  # same file, so the second request is served from the cache
+            with mock.patch("time.time", return_value=saved + delay + 0.5):
+                _, body = self.get("/api/character")
+            self.assertEqual(body["fileTime"], saved)
+            self.assertEqual(body["ageSeconds"], delay)
+        with mock.patch("time.time", return_value=saved + 60.5):
+            _, full = self.get("/api/character?full=1")
+        self.assertEqual(full["ageSeconds"], 60)
+        self.assertTrue(server._cache)
+        for cached in server._cache.values():
+            self.assertNotIn("ageSeconds", cached)
+
+    def test_characters_have_an_age(self):
+        now = os.path.getmtime(self.alt) + 3600.5
+        with mock.patch("time.time", return_value=now):
+            _, body = self.get("/api/characters")
+        first, alt = body["characters"]
+        self.assertIsInstance(first["ageSeconds"], int)
+        self.assertEqual(alt["ageSeconds"], 3600)
 
     def test_unknown_character_and_endpoint(self):
         _, body = self.get("/api/character?name=Nobody")

@@ -6,6 +6,8 @@ Serves the dashboard in web/ and a small JSON API, on 127.0.0.1 only:
   GET /api/characters                  characters with ClaudeSync data, newest first
   GET /api/character[?name=&realm=]    one character (default: most recently saved), quests enriched
                                        from data/wow.sqlite; add &full=1 for completed quest IDs
+
+Character answers carry ageSeconds: seconds since the snapshot was saved.
   GET /api/quest?id=<questID>          quest details from the game database
   GET /icon/<name>.jpg                 game icon, downloaded once from Wowhead's CDN and cached in data/
 
@@ -27,7 +29,8 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from common import ROOT, WEB_DIR, addon_version, load_config, read_character, saved_variables  # noqa: E402
+from common import (ROOT, WEB_DIR, addon_version, load_config, read_character,  # noqa: E402
+                    saved_variables, snapshot_age)
 
 if sys.stdout is None or sys.stderr is None:  # pythonw (Task Scheduler) has no console
     _log = open(os.path.join(ROOT, "server.log"), "a", encoding="utf-8", buffering=1)
@@ -75,20 +78,22 @@ def character(name: str | None = None, realm: str | None = None, full: bool = Fa
                         completedCount=len(data.get("completed") or []))
             _cache.clear()
             _cache[key] = data
-    if full:
-        return data
-    return {k: v for k, v in data.items() if k != "completed"}
+    # The age changes every second while the file (the cache key) does not, so it is never cached.
+    age = snapshot_age(data, c["mtime"])
+    return {**{k: v for k, v in data.items() if full or k != "completed"}, "ageSeconds": age}
 
 
 def characters() -> list:
     out = []
     for c in saved_variables():
         try:
-            p = (read_character(c["path"]).get("player") or {})
+            d = read_character(c["path"])
+            p = (d.get("player") or {})
         except Exception:  # noqa: BLE001 - a half-written file should not break the list
-            p = {}
+            d, p = {}, {}
         out.append({"name": c["name"], "realm": c["realm"], "level": p.get("level"), "class": p.get("class"),
-                    "race": p.get("race"), "zone": p.get("zone"), "updated": c["mtime"]})
+                    "race": p.get("race"), "zone": p.get("zone"), "updated": c["mtime"],
+                    "ageSeconds": snapshot_age(d, c["mtime"])})
     return out
 
 

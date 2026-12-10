@@ -85,15 +85,23 @@ python companion\query.py quests                  # quest log with givers, targe
 python companion\query.py done "The Demon Seed"   # completed, in the log, or not done
 python companion\query.py npc "Rawrk"             # where an NPC is and what quests it has
 python companion\query.py item "Linen Cloth"      # who drops or sells an item
+python companion\query.py quests --json           # the same, as one JSON document
 ```
+
+`me` says how long ago the game saved the data. Add `--json` anywhere after the command for one JSON document
+on stdout instead of text, with the same fields as the MCP tools below (`sql` gives a list of row objects).
+On an error it prints `{"ok": false, "error": "..."}` and exits with code 1.
+
+The dashboard's status line also shows the age of the data, and asks you to `/reload` once it is more than
+30 minutes old.
 
 **API** (all `GET`, JSON):
 
 | Endpoint | Returns |
 | --- | --- |
 | `/api/health` | Server version, database status, number of characters |
-| `/api/characters` | Characters with data, newest first |
-| `/api/character?name=&realm=` | One character (default: last saved); add `full=1` for completed quest IDs |
+| `/api/characters` | Characters with data, newest first, each with `ageSeconds` |
+| `/api/character?name=&realm=` | One character (default: last saved) with `ageSeconds`, the seconds since the game saved it; add `full=1` for completed quest IDs |
 | `/api/quest?id=` | Quest details from the game database |
 
 **Manage the server**: `scripts\start.ps1`, `scripts\stop.ps1`, and `scripts\uninstall.ps1`

@@ -729,6 +729,7 @@ class HardeningTest(unittest.TestCase):
         self.assertIn("/reload", self.err("get_character", {"name": "Broken"}))
         odd = self.ok("get_character", {"name": "Odd"})
         self.assertEqual((odd["name"], odd["gear"], odd["skills"]), ("Odd", [], []))
+        self.assertIsNone(odd["ageSeconds"])  # no "time" field: the tools do not guess from the file time
         self.assertEqual(self.ok("get_quest_log", {"name": "Odd"})["quests"][0]["objectives"], [])
         states = {m["id"]: m["status"] for m in self.ok("quest_status", {"quest": "Test", "name": "Odd"})["matches"]}
         self.assertEqual(states, {9000: "not_done", 9001: "in_quest_log", 9002: "completed"})
