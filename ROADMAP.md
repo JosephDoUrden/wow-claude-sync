@@ -35,7 +35,7 @@ and gets typed tools.
 - [ ] `query.py --json` for scripts.
 - [x] **Lua checks in CI**: `luacheck` with the WoW globals, and a headless run of the snapshot code
       against a stubbed game API on Lua 5.1.
-- [ ] **Parser regression tests** for the Lua literals other SavedVariables parsers have got wrong: hex and
+- [x] **Parser regression tests** for the Lua literals other SavedVariables parsers have got wrong: hex and
       exponent numbers, `.5`, long strings, `--` inside strings, sparse and zero-based integer keys.
 - [ ] **A list of every game API the add-on calls**, and what it will never do, in `docs/`.
 - [x] **One version number**, in the add-on's `.toc`; a test fails when another file hard-codes it.

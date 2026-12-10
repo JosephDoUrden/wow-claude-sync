@@ -18,6 +18,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Non-ASCII character, realm and item names (accents, dashes) were garbled, because the SavedVariables
+  reader turned each byte of a UTF-8 escape into a separate character. They now read correctly.
+- A half-written SavedVariables file (the game was still saving) can no longer crash a request: the reader
+  reports it as unreadable instead. It also now accepts hex and `.5`-style numbers, long `[[...]]` strings,
+  block comments, a byte-order mark and the `inf`/`nan` spellings the client can write (read as empty).
 - The game database opens read-only even when its path contains `#` or `%`, and one item with malformed quest
   rewards no longer empties the rewards of every quest.
 - An empty snapshot (no gear and no XP data, as the client sometimes reports when logging out from a loading
