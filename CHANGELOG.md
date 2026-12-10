@@ -5,11 +5,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Changed
-
-- The add-on is now checked by luacheck and headless tests in CI; an unused variable was removed and long
-  lines were wrapped, with no change in behaviour.
-
 ### Fixed
 
 - An empty snapshot (no gear and no XP data, as the client sometimes reports when logging out from a loading

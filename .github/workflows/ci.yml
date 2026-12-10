@@ -41,11 +41,11 @@ jobs:
   lua:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: leafo/gh-actions-lua@v13
         with:
           luaVersion: "5.1.5"
       - uses: leafo/gh-actions-luarocks@v6
       - run: luarocks install luacheck
-      - run: luacheck addon
+      - run: luacheck addon tests/lua
       - run: lua tests/lua/run.lua
